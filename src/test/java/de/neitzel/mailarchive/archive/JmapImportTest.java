@@ -1,0 +1,349 @@
+package de.neitzel.mailarchive.archive;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.google.gson.*;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.*;
+import java.nio.file.*;
+import java.time.Instant;
+import java.util.*;
+
+class JmapImportTest {
+    @TempDir Path temp;
+    static final byte[] RAW_MAIL =
+            "Subject: Rechnung\r\n\r\nSuchwort\r\n"
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    static ArchiveDatabase.Profile profile(int days, List<String> folders) {
+        return new ArchiveDatabase.Profile(
+                "JMAP",
+                "https://fixture.test/session",
+                "me",
+                "personal",
+                0,
+                "Bearer",
+                folders,
+                days);
+    }
+
+    private static class Fixture extends JmapClient {
+        List<String> boxes = List.of("a", "b");
+        boolean destroyed, reject, lostState;
+        String date = "2000-01-01T00:00:00Z";
+        int downloads, destroys;
+        String state = "s1";
+
+        Fixture() {
+            super(profile(0, List.of()), "secret");
+            personal = writable = true;
+        }
+
+        @Override
+        String discover(ArchiveDatabase.Profile p) {
+            return "personal";
+        }
+
+        @Override
+        InputStream blob(String blob) {
+            downloads++;
+            return new ByteArrayInputStream(RAW_MAIL);
+        }
+
+        @Override
+        JsonObject call(String method, Map<String, ?> args) throws IOException {
+            Object result =
+                    switch (method) {
+                        case "Email/query" ->
+                                Map.of(
+                                        "queryState",
+                                        "q",
+                                        "position",
+                                        0,
+                                        "ids",
+                                        destroyed ? List.of() : List.of("m"));
+                        case "Mailbox/get" ->
+                                Map.of("state", "b", "list", List.of(box("a", "A"), box("b", "B")));
+                        case "Email/get" ->
+                                Map.of(
+                                        "state",
+                                        state,
+                                        "list",
+                                        destroyed || ((List<?>) args.get("ids")).isEmpty()
+                                                ? List.of()
+                                                : List.of(email()));
+                        case "Email/changes", "Mailbox/changes" -> {
+                            if (lostState
+                                    && method.startsWith("Email")
+                                    && !"s2".equals(args.get("sinceState"))) {
+                                lostState = false;
+                                throw new MethodError("cannotCalculateChanges");
+                            }
+                            boolean mail = method.startsWith("Email");
+                            yield Map.of(
+                                    "oldState",
+                                    args.get("sinceState"),
+                                    "newState",
+                                    mail ? state : "b",
+                                    "hasMoreChanges",
+                                    false,
+                                    "created",
+                                    List.of(),
+                                    "updated",
+                                    mail && !destroyed ? List.of("m") : List.of(),
+                                    "destroyed",
+                                    mail && destroyed ? List.of("m") : List.of());
+                        }
+                        case "Email/set" -> {
+                            assertEquals(state, args.get("ifInState"));
+                            assertEquals(List.of("m"), args.get("destroy"));
+                            destroys++;
+                            if (reject) throw new MethodError("stateMismatch");
+                            destroyed = true;
+                            yield Map.of("destroyed", List.of("m"));
+                        }
+                        default -> throw new AssertionError(method);
+                    };
+            return JSON.toJsonTree(result).getAsJsonObject();
+        }
+
+        private Map<String, Object> email() {
+            var ids = new HashMap<String, Boolean>();
+            boxes.forEach(b -> ids.put(b, true));
+            return Map.of(
+                    "id",
+                    "m",
+                    "blobId",
+                    "blob",
+                    "mailboxIds",
+                    ids,
+                    "size",
+                    RAW_MAIL.length,
+                    "receivedAt",
+                    date);
+        }
+
+        private JsonObject box(String id, String name) {
+            var result =
+                    JSON.toJsonTree(
+                                    Map.of(
+                                            "id",
+                                            id,
+                                            "name",
+                                            name,
+                                            "myRights",
+                                            Map.of("mayRemoveItems", true, "mayReadItems", true)))
+                            .getAsJsonObject();
+            result.add("parentId", JsonNull.INSTANCE);
+            return result;
+        }
+    }
+
+    @Test
+    void mirrorsMembershipsAndProtectsRetentionUntilVerified() throws Exception {
+        var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);
+        var account = database.register("Mail", Files.createDirectory(temp.resolve("eml")));
+        var index = database.index(account, new MessageReader());
+        var sync = new JmapImport();
+        var source = database.configure(account.id(), profile(0, List.of()));
+        var search = new ArchiveIndex.Criteria("", "Suchwort", false);
+        try (var client = new Fixture()) {
+            var first = sync.run(index, source, client, p -> {});
+            assertEquals(1, first.downloaded());
+            assertEquals(2, index.search(search, List.of(), 0, 10).total());
+            assertEquals(0, sync.run(index, source, client, p -> {}).downloaded());
+            assertEquals(1, client.downloads);
+            client.boxes = List.of("b");
+            client.state = "s2";
+            client.lostState = true;
+            sync.run(index, source, client, p -> {});
+            var hits = index.search(search, List.of(), 0, 10);
+            assertEquals(1, hits.total());
+            assertTrue(hits.hits().getFirst().path().startsWith("B/"));
+            Path path = index.getArchive().message(hits.hits().getFirst().path());
+            var saved = Files.getLastModifiedTime(path);
+            var tampered = RAW_MAIL.clone();
+            tampered[3]++;
+            Files.write(path, tampered);
+            Files.setLastModifiedTime(path, saved);
+            source = database.configure(account.id(), profile(7, List.of()));
+            assertEquals(0, sync.run(index, source, client, p -> {}).deleted());
+            assertEquals(0, client.destroys);
+            Files.write(path, RAW_MAIL);
+            Files.setLastModifiedTime(path, saved);
+            client.date = Instant.now().toString();
+            assertEquals(0, sync.run(index, source, client, p -> {}).deleted());
+            client.date = "2000-01-01T00:00:00Z";
+            client.reject = true;
+            var active = source;
+            assertThrows(
+                    JmapClient.MethodError.class, () -> sync.run(index, active, client, p -> {}));
+            assertTrue(
+                    index.search(search, List.of(), 0, 10)
+                            .hits()
+                            .getFirst()
+                            .status()
+                            .startsWith("Lokal und"));
+            client.reject = false;
+            assertEquals(1, sync.run(index, source, client, p -> {}).deleted());
+            assertTrue(
+                    index.search(search, List.of(), 0, 10)
+                            .hits()
+                            .getFirst()
+                            .status()
+                            .startsWith("Nur lokal"));
+            assertArrayEquals(RAW_MAIL, Files.readAllBytes(path));
+        }
+    }
+
+    @Test
+    void respectsPartialScopeAndRetainsAllLocalFilesAfterExternalDelete() throws Exception {
+        var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);
+        var account = database.register("Mail", Files.createDirectory(temp.resolve("eml")));
+        var index = database.index(account, new MessageReader());
+        var sync = new JmapImport();
+        var source = database.configure(account.id(), profile(0, List.of()));
+        try (var client = new Fixture()) {
+            sync.run(index, source, client, p -> {});
+            source = database.configure(account.id(), profile(7, List.of("A")));
+            sync.run(index, source, client, p -> {});
+            assertFalse(client.destroyed);
+            client.destroyed = true;
+            source = database.configure(account.id(), profile(7, List.of()));
+            sync.run(index, source, client, p -> {});
+            var hits =
+                    index.search(
+                            new ArchiveIndex.Criteria("", "Suchwort", false), List.of(), 0, 10);
+            assertEquals(2, hits.total());
+            assertTrue(hits.hits().stream().allMatch(h -> h.status().startsWith("Nur lokal")));
+        }
+    }
+
+    @Test
+    void retentionStartsAtTheExactReceivedAtCutoff() throws Exception {
+        var db = ArchiveDatabase.open(temp.resolve("retention.sqlite"), true);
+        var account = db.register("Mail", Files.createDirectory(temp.resolve("eml")));
+        var target = db.index(account, new MessageReader());
+        var source = db.configure(account.id(), profile(30, List.of()));
+        var now = Instant.parse("2026-11-20T08:00:00Z");
+        var cutoff = now.minus(java.time.Duration.ofDays(30));
+        var sync = new JmapImport(java.time.Clock.fixed(now, java.time.ZoneOffset.UTC));
+        try (var client = new Fixture()) {
+            client.date = cutoff.plusSeconds(1).toString();
+            sync.run(target, source, client, p -> {});
+            assertEquals(0, sync.run(target, source, client, p -> {}).deleted());
+            client.date = cutoff.toString();
+            assertEquals(1, sync.run(target, source, client, p -> {}).deleted());
+        }
+    }
+
+    @Test
+    void reopensBackupAtNewRootAndRetainsIdentityAndServerStatus() throws Exception {
+        var database = ArchiveDatabase.open(temp.resolve("original.sqlite"), true);
+        var root = Files.createDirectory(temp.resolve("EML"));
+        var account = database.register("Archiv", root);
+        var index = database.index(account, new MessageReader());
+        var source = database.configure(account.id(), profile(0, List.of()));
+        try (var client = new Fixture()) {
+            new JmapImport().run(index, source, client, p -> {});
+            var copied =
+                    ArchiveDatabase.open(
+                            Files.copy(database.file(), temp.resolve("backup.sqlite")), false);
+            var relocated = Files.move(root, temp.resolve("Archivkopie"));
+            var current = copied.locate(account.id(), account.name(), relocated);
+            assertEquals(source, copied.active(current.id()));
+            var restored = copied.index(current, new MessageReader());
+            restored.scan(false, n -> {});
+            var hit =
+                    restored.search(
+                                    new ArchiveIndex.Criteria("A", "Suchwort", false),
+                                    List.of(),
+                                    0,
+                                    5)
+                            .hits()
+                            .getFirst();
+            assertEquals("JMAP", hit.origin());
+            assertTrue(hit.status().startsWith("Lokal und"));
+            assertArrayEquals(
+                    RAW_MAIL, Files.readAllBytes(restored.getArchive().message(hit.path())));
+            assertEquals(0, new JmapImport().run(restored, source, client, p -> {}).downloaded());
+        }
+    }
+
+    @Test
+    void resumesAfterLostDeleteResponseAndProcessesAllChangesPages() throws Exception {
+        var database = ArchiveDatabase.open(temp.resolve("local.sqlite"), true);
+        var account = database.register("Archiv", Files.createDirectory(temp.resolve("root")));
+        var index = database.index(account, new MessageReader());
+        var source = database.configure(account.id(), profile(7, List.of()));
+        try (var client =
+                new Fixture() {
+                    boolean more;
+
+                    @Override
+                    JsonObject call(String method, Map<String, ?> args) throws IOException {
+                        if (method.equals("Email/set")) {
+                            super.call(method, args);
+                            throw new IOException("Verbindung nach Löschung unterbrochen");
+                        }
+                        if (destroyed && method.equals("Email/changes") && !more) {
+                            more = true;
+                            return JSON.toJsonTree(
+                                            Map.of(
+                                                    "oldState",
+                                                    args.get("sinceState"),
+                                                    "newState",
+                                                    "middle",
+                                                    "created",
+                                                    List.of(),
+                                                    "updated",
+                                                    List.of(),
+                                                    "destroyed",
+                                                    List.of(),
+                                                    "hasMoreChanges",
+                                                    true))
+                                    .getAsJsonObject();
+                        }
+                        return super.call(method, args);
+                    }
+                }) {
+            var sync = new JmapImport();
+            sync.run(index, source, client, p -> {});
+            assertThrows(IOException.class, () -> sync.run(index, source, client, p -> {}));
+            assertTrue(client.destroyed);
+            sync.run(index, source, client, p -> {});
+            assertEquals(1, client.destroys);
+            assertTrue(client.more);
+            var hits =
+                    index.search(new ArchiveIndex.Criteria("", "Suchwort", false), List.of(), 0, 5);
+            assertEquals(2, hits.total());
+            assertTrue(hits.hits().stream().allMatch(h -> h.status().startsWith("Nur lokal")));
+        }
+    }
+
+    @Test
+    void isolatesEqualPathsAndScansAcrossAccounts() throws Exception {
+        var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);
+        for (String name : List.of("Privat", "Arbeit")) {
+            var root = Files.createDirectory(temp.resolve(name));
+            Files.write(root.resolve("gleich.eml"), RAW_MAIL);
+            var account = database.register(name, root);
+            database.index(account, new MessageReader()).scan(false, n -> {});
+            assertThrows(IOException.class, () -> database.register("Überlappend", root));
+        }
+        var reopened = ArchiveDatabase.open(database.file(), false);
+        var index = reopened.index(reopened.accounts().getFirst(), new MessageReader());
+        assertEquals(
+                1,
+                index.search(new ArchiveIndex.Criteria("", "Suchwort", false), List.of(), 0, 10)
+                        .total());
+        var all =
+                index.search(
+                        new ArchiveIndex.Criteria("", "Suchwort", false, true), List.of(), 0, 10);
+        assertEquals(2, all.total());
+        assertNotEquals(all.hits().get(0).key(), all.hits().get(1).key());
+    }
+}

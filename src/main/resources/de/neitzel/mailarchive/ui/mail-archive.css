@@ -1,0 +1,53 @@
+.root {
+    -fx-font-size: 13px;
+    -fx-base: #f4f6f9;
+    -fx-background: #f7f9fc;
+    -fx-accent: #0c726e;
+    -fx-focus-color: #168b84;
+    -fx-faint-focus-color: #168b8429;
+    -fx-text-background-color: #172536;
+}
+.archive-toolbar {
+    -fx-padding: 12 15;
+    -fx-background-color: #e9eff5;
+    -fx-border-color: transparent transparent #d7e0e9 transparent;
+}
+.app-title {
+    -fx-font-weight: bold;
+    -fx-font-size: 19px;
+    -fx-padding: 0 8 0 0;
+}
+.primary {
+    -fx-background-color: #0c726e;
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+.primary:hover { -fx-background-color: #0a625e; }
+.primary:focused { -fx-border-color: #113f52; -fx-border-radius: 3px; }
+.archive-name { -fx-padding: 0 8; -fx-text-fill: #43566b; }
+.folder-pane { -fx-background-color: #eef3f8; -fx-padding: 13 9 9 11; }
+.section-title { -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 0 0 0 5; }
+.folder-pane .tree-view { -fx-background-color: transparent; }
+.folder-pane .tree-cell:empty { -fx-background-color: transparent; }
+.search-controls {
+    -fx-padding: 10 10 9;
+    -fx-background-color: #f6f9fc;
+    -fx-border-color: transparent transparent #d7e0e9 transparent;
+}
+.search-status { -fx-text-fill: #43566b; }
+.results-pane { -fx-background-color: #ffffff; }
+.mail-row { -fx-padding: 5 0; -fx-alignment: center-left; }
+.row-subject { -fx-font-weight: bold; }
+.row-snippet { -fx-font-size: 11px; -fx-opacity: .8; }
+.preview-pane { -fx-background-color: #fff; }
+.message-header {
+    -fx-padding: 14 15 12;
+    -fx-background-color: #f6f9fc;
+    -fx-border-color: transparent transparent #d7e0e9 transparent;
+}
+.message-title { -fx-font-size: 20px; -fx-font-weight: bold; }
+.message-meta { -fx-text-fill: #394c60; }
+.message-notice { -fx-padding: 6 10; -fx-background-color: #fff2cf; }
+.empty-message { -fx-padding: 20; -fx-font-size: 15px; -fx-text-fill: #43566b; }
+.status-bar { -fx-background-color: #e9eff5; -fx-padding: 5 12; }
+.split-pane { -fx-padding: 0; }

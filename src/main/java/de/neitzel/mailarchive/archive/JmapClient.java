@@ -194,7 +194,7 @@ class JmapClient implements AutoCloseable {
      * Validates the remote URL and sends an authenticated request, rejecting unsuccessful HTTP responses.
      *
      * @param url endpoint or resource address
-     * @param content prepared document data or JavaFX content to display
+     * @param content serialized JSON body for a POST request, or {@code null} for a GET request
      * @return body stream of the successful HTTP response, to be closed by the caller
      * @throws IOException if the endpoint is ineligible, the exchange fails or the server returns an unsuccessful status
      * @throws InterruptedException if the waiting thread is interrupted

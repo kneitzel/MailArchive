@@ -73,7 +73,7 @@ final class ArchiveWorkspace {
      *
      * @param id identifier used to look up the corresponding record
      * @param name name used to register, select or present the item
-     * @param content prepared document data or JavaFX content to display
+     * @param content JavaFX node displayed in the dockable
      * @param area docking area selected for the view
      * @param icon graphic identifying the command
      */

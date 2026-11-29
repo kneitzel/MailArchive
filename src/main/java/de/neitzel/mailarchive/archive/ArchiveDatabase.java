@@ -38,11 +38,11 @@ public record ArchiveDatabase(Path file) {
      * Persisted server connection settings and the mailbox scope and age policy for synchronization.
      *
      * @param protocol mail synchronization protocol to use
-     * @param endpoint JMAP discovery or service address
+     * @param endpoint IMAP server hostname or HTTPS URL of the JMAP session resource
      * @param user login name for the server connection
      * @param remoteAccount identifier of the remote account used for synchronization
-     * @param port TCP port of the mail server
-     * @param security transport security mode required by the connection
+     * @param port IMAP server port, or zero for JMAP, which uses the endpoint URL
+     * @param security IMAP transport mode (TLS or STARTTLS) or JMAP HTTP authentication scheme (Basic or Bearer)
      * @param folders folder names or records in the current scope
      * @param days retention interval in days
      */
@@ -59,11 +59,11 @@ public record ArchiveDatabase(Path file) {
          * Captures the connection profile with a defensive copy of its folder selection.
          *
          * @param protocol mail synchronization protocol to use
-         * @param endpoint JMAP discovery or service address
+         * @param endpoint IMAP server hostname or HTTPS URL of the JMAP session resource
          * @param user login name for the server connection
          * @param remoteAccount identifier of the remote account used for synchronization
-         * @param port TCP port of the mail server
-         * @param security transport security mode required by the connection
+         * @param port IMAP server port, or zero for JMAP, which uses the endpoint URL
+         * @param security IMAP transport mode (TLS or STARTTLS) or JMAP HTTP authentication scheme (Basic or Bearer)
          * @param folders folder names or records in the current scope
          * @param days retention interval in days
          */

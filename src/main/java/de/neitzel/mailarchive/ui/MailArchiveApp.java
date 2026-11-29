@@ -1399,7 +1399,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Displays the error raised by the current operation.
      *
-     * @param title title displayed for the document or view
+     * @param title heading shown above the error details in the alert
      * @param failure error to report or callback receiving a failure
      */
     private void showError(String title, Throwable failure) {
@@ -1410,7 +1410,7 @@ public final class MailArchiveApp extends Application {
      * Displays the error raised by the current operation.
      *
      * @param owner JavaFX parent window for the dialog or failure alert
-     * @param title title displayed for the document or view
+     * @param title heading shown above the error details in the alert
      * @param failure error to report or callback receiving a failure
      */
     private void showError(Window owner, String title, Throwable failure) {

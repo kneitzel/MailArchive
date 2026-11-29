@@ -87,7 +87,7 @@ public final class ArchiveIndex {
 
     /** Archive session or root being accessed. */
     @Getter private final ArchiveFolder archive;
-    /** Owner of the operation or view. */
+    /** Account ID used to scope indexed messages, or zero for a standalone local archive. */
     @Getter private final long owner;
     /** SQLite catalog or index backing the operation. */
     @Getter private final Path database;

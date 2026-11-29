@@ -522,7 +522,7 @@ final class ImapArchive {
      *
      * @param mailbox remote mailbox name or identifier
      * @param separator delimiter between remote mailbox hierarchy components
-     * @return containing folder or owning view
+     * @return local directory for the mailbox beneath the account’s IMAP storage directory
      * @throws IOException if the message exchange or local file access fails
      */
     private Path mailboxDirectory(String mailbox, char separator) throws IOException {
@@ -539,8 +539,8 @@ final class ImapArchive {
     /**
      * Creates or validates a child directory before storing remote mail.
      *
-     * @param parent containing folder or owning view
-     * @param name name used to register, select or present the item
+     * @param parent existing directory under which the child is to be created or validated
+     * @param name filename of the child directory
      * @return location of the file or archive entry
      * @throws IOException if the destination cannot be created or does not resolve to the expected local directory
      */

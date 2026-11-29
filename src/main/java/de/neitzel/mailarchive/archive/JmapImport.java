@@ -124,7 +124,7 @@ public final class JmapImport {
      * @param source serialized source identifier or input text
      * @param account remote account identifier used to scope synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if this synchronization source was previously bound to a different account
      */
     private static void pinAccount(Connection db, String source, String account)
             throws SQLException, IOException {
@@ -406,7 +406,7 @@ public final class JmapImport {
      * @param id identifier used to look up the corresponding record
      * @param boxes mailbox inventory keyed by server identifier
      * @return parsed MIME parts available for resolving inline resources
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the mailbox hierarchy is incomplete or cannot be followed
      */
     private static List<String> path(String id, Map<String, JsonObject> boxes) throws IOException {
         var parts = new ArrayList<String>();

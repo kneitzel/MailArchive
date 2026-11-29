@@ -178,7 +178,7 @@ public final class MessageReader {
      * @param preview prepared content for display before committing or opening
      * @param attachment MIME part selected for opening or export
      * @param target filesystem destination of the operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the selected part is unavailable, the message changed or the target cannot be written
      * @throws MessagingException if the mail message or server response cannot be processed
      */
     public void saveAttachment(Path file, Preview preview, Attachment attachment, Path target)

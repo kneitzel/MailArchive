@@ -57,7 +57,7 @@ class JmapClient implements AutoCloseable {
      *
      * @param profile server settings and synchronization scope for the account
      * @return identifier of the selected mail account
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the session cannot be fetched or the selected account does not provide JMAP Mail
      * @throws InterruptedException if the waiting thread is interrupted
      */
     String discover(ArchiveDatabase.Profile profile) throws IOException, InterruptedException {
@@ -133,7 +133,7 @@ class JmapClient implements AutoCloseable {
      * @param method fully qualified JMAP method name such as Email/get
      * @param args arguments object sent with the JMAP method call
      * @return response arguments for the named JMAP method
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the HTTP exchange fails or the server returns an error or an unexpected method response
      * @throws InterruptedException if the waiting thread is interrupted
      */
     JsonObject call(String method, Map<String, ?> args) throws IOException, InterruptedException {
@@ -196,7 +196,7 @@ class JmapClient implements AutoCloseable {
      * @param url endpoint or resource address
      * @param content prepared document data or JavaFX content to display
      * @return body stream of the successful HTTP response, to be closed by the caller
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the endpoint is ineligible, the exchange fails or the server returns an unsuccessful status
      * @throws InterruptedException if the waiting thread is interrupted
      */
     private InputStream request(String url, String content)

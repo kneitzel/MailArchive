@@ -95,7 +95,7 @@ final class ImapArchive {
     /**
      * Verifies that synchronization still targets the configured source before changing remote state.
      *
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the configured synchronization source changes during the run
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     void checkActive() throws IOException, SQLException {
@@ -228,7 +228,7 @@ final class ImapArchive {
      *
      * @param channel open file channel used to acquire the operation lock
      * @return lock
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if another importer holds the archive lock or the lock cannot be acquired
      */
     static FileLock lock(FileChannel channel) throws IOException {
         try {
@@ -358,7 +358,7 @@ final class ImapArchive {
      * @param expectedSize expected number of payload bytes, as reported by the server
      * @param input source text, stream or form data to consume
      * @return true for a newly stored message, false when an existing verified file was reused
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if reading, verifying the expected byte count or storing the payload fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     boolean receive(Key key, char separator, long expectedSize, InputStream input)
@@ -542,7 +542,7 @@ final class ImapArchive {
      * @param parent containing folder or owning view
      * @param name name used to register, select or present the item
      * @return location of the file or archive entry
-     * @throws IOException if the message exchange or local file access fails
+     * @throws IOException if the destination cannot be created or does not resolve to the expected local directory
      */
     static Path directory(Path parent, String name) throws IOException {
         Path path = parent.resolve(name);

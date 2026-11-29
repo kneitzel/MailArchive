@@ -344,7 +344,7 @@ public final class ArchiveIndex {
      * @param connection open connection used by the operation
      * @return true when the account's archive root needs local verification before retention
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the configured mail root no longer matches the selected account
      */
     private boolean requiresVerification(Connection connection) throws SQLException, IOException {
         if (owner == 0) return false;
@@ -364,7 +364,7 @@ public final class ArchiveIndex {
      * Rejects retention when the configured archive root cannot be verified.
      *
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the configured root changed or its inventory still needs verification
      */
     void checkRootForRetention() throws SQLException,IOException {
         try(var connection=connect(false)) {
@@ -377,7 +377,7 @@ public final class ArchiveIndex {
      * Prepares the local index for synchronization with the selected mail account.
      *
      * @throws SQLException if the archive catalog cannot execute the database operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the archive root cannot be accessed for synchronization
      */
     void prepareSync() throws SQLException, IOException {
         boolean verify;
@@ -733,7 +733,7 @@ public final class ArchiveIndex {
          * @param key lookup key within the current collection or archive
          * @param stamp file size and modification time used for change detection
          * @throws SQLException if the archive catalog cannot execute the database operation
-         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         * @throws IOException if reading the message fails or its file stamp changes during indexing
          */
         private void indexIfChanged(String key, ArchiveFolder.Stamp stamp) throws SQLException, IOException {
             prior.setString(1, key);

@@ -20,7 +20,7 @@ public record ArchiveFolder(Path root) {
      *
      * @param selected value or rows currently selected
      * @return validated local EML archive root
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the selected path cannot be resolved to an archive directory
      */
     public static ArchiveFolder open(Path selected) throws IOException {
         Path root = selected.toRealPath();
@@ -52,7 +52,7 @@ public record ArchiveFolder(Path root) {
      *
      * @param key lookup key within the current collection or archive
      * @return real
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the key escapes the archive, resolves through a link or does not name a regular EML file
      */
     public Path message(String key) throws IOException {
         Path target = root.resolve(key).normalize();
@@ -71,7 +71,7 @@ public record ArchiveFolder(Path root) {
      * Rejects an export into the archive so an attachment cannot overwrite archived content.
      *
      * @param destination target location for the file or operation
-     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws IOException if the target's parent cannot be resolved or lies under the archive root
      */
     public void checkExportTarget(Path destination) throws IOException {
         if (destination.toAbsolutePath().getParent().toRealPath().startsWith(root)) {

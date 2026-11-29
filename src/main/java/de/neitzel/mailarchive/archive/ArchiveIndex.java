@@ -27,8 +27,11 @@ import java.util.Optional;
 import java.util.function.IntConsumer;
 import java.util.regex.Pattern;
 
+/** Maintains the SQLite full-text index, scan inventory and scoped search of archived EML files. */
 public final class ArchiveIndex {
+    /** Compiled pattern for matching words in archive index. */
     private static final Pattern WORDS = Pattern.compile("\\S+", Pattern.UNICODE_CHARACTER_CLASS);
+    /** Schema used by archive index. */
     private static final String[] SCHEMA = {
         "CREATE TABLE IF NOT EXISTS folder (owner INTEGER NOT NULL, path TEXT NOT NULL, parent"
             + " TEXT, PRIMARY KEY(owner,path)) WITHOUT ROWID",
@@ -70,6 +73,7 @@ public final class ArchiveIndex {
         END
         """
     };
+    /** SQL used for upsert in the archive catalog. */
     private static final String UPSERT =
             """
             INSERT INTO mail(path, folder, size, modified, sent, subject, sender,
@@ -81,11 +85,23 @@ public final class ArchiveIndex {
                 body=excluded.body, hash=excluded.hash, unreadable=excluded.unreadable
             """;
 
+    /** Archive session or root being accessed. */
     @Getter private final ArchiveFolder archive;
+    /** Owner of the operation or view. */
     @Getter private final long owner;
+    /** SQLite catalog or index backing the operation. */
     @Getter private final Path database;
+    /** Component that decodes the archived document. */
     private final MessageReader reader;
 
+    /**
+     * Initializes the archive index with the supplied archive.
+     *
+     * @param archive archive session or root being accessed
+     * @param database SQLite catalog or index backing the operation
+     * @param reader component that parses or displays the document
+     * @param owner owner of the operation or view
+     */
     ArchiveIndex(ArchiveFolder archive, Path database, MessageReader reader, long owner) {
         this.archive = archive;
         this.database = database;
@@ -93,6 +109,16 @@ public final class ArchiveIndex {
         this.owner = owner;
     }
 
+    /**
+     * Initializes the index for the selected local EML archive.
+     *
+     * @param archive archive session or root being accessed
+     * @param cacheDirectory cache directory
+     * @param reader component that parses or displays the document
+     * @return search index for the active mail archive
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public static ArchiveIndex open(ArchiveFolder archive, Path cacheDirectory, MessageReader reader)
             throws IOException, SQLException {
         Files.createDirectories(cacheDirectory);
@@ -103,6 +129,11 @@ public final class ArchiveIndex {
         return index;
     }
 
+    /**
+     * Creates or migrates the SQLite structures used for search and synchronization.
+     *
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void initialize() throws SQLException {
         try (var connection = connect(true); var sql = connection.createStatement()) {
             sql.execute("PRAGMA journal_mode=WAL");
@@ -126,16 +157,53 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Counts of messages, unreadable files and folders observed by a scan.
+     *
+     * @param messages messages in the requested mailbox or result
+     * @param unreadable number or state of files that could not be indexed
+     * @param folders folder names or records in the current scope
+     */
     public record ScanResult(int messages, int unreadable, List<String> folders) {
+        /**
+         * Captures the scan result state with a defensive copy of the supplied collection.
+         *
+         * @param messages messages in the requested mailbox or result
+         * @param unreadable number or state of files that could not be indexed
+         * @param folders folder names or records in the current scope
+         */
         public ScanResult {
             folders = List.copyOf(folders);
         }
     }
 
+    /**
+     * Folder scope, query mode and text used to select matching messages.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param input source text, stream or form data to consume
+     * @param advanced whether to pass the search expression through in advanced mode
+     * @param allAccounts whether to search across account roots
+     */
     public record Criteria(String folder, String input, boolean advanced, boolean allAccounts) {
+        /**
+         * Initializes the criteria for archive index with the supplied folder.
+         *
+         * @param folder folder within the current archive or mailbox scope
+         * @param input source text, stream or form data to consume
+         * @param advanced whether to pass the search expression through in advanced mode
+         */
         public Criteria(String folder, String input, boolean advanced) {
             this(folder, input, advanced, false);
         }
+        /**
+         * Initializes the criteria for archive index with the supplied folder.
+         *
+         * @param folder folder within the current archive or mailbox scope
+         * @param input source text, stream or form data to consume
+         * @param advanced whether to pass the search expression through in advanced mode
+         * @param allAccounts whether to search across account roots
+         */
         public Criteria {
             folder = folder == null ? "" : folder;
             input = input == null ? "" : input.strip();
@@ -144,6 +212,11 @@ public final class ArchiveIndex {
             }
         }
 
+        /**
+         * Passes advanced queries through and converts plain input into a literal full-text match expression.
+         *
+         * @return source text, stream or form data to consume
+         */
         String match() {
             if (advanced) {
                 return input;
@@ -154,37 +227,99 @@ public final class ArchiveIndex {
         }
     }
 
+    /** Indexed message column available to the sort expression. */
     public enum SortField {
-        DATE("m.sent"), SUBJECT("m.subject COLLATE NOCASE"),
-        SENDER("m.sender COLLATE NOCASE"), RECIPIENT("m.recipient COLLATE NOCASE");
+        /** Date option in the sort field selection. */
+        DATE("m.sent"),
+        /** Subject option in the sort field selection. */
+        SUBJECT("m.subject COLLATE NOCASE"),
+        /** Sender option in the sort field selection. */
+        SENDER("m.sender COLLATE NOCASE"),
+        /** Recipient option in the sort field selection. */
+        RECIPIENT("m.recipient COLLATE NOCASE");
 
+        /** SQL statement executed against the local catalog. */
         private final String sql;
 
+        /**
+         * Initializes the sort field for archive index with the supplied SQL.
+         *
+         * @param sql SQL statement executed against the local catalog
+         */
         SortField(String sql) {
             this.sql = sql;
         }
     }
 
+    /**
+     * Selected search column and sorting direction.
+     *
+     * @param field name or control for the value being accessed
+     * @param ascending whether values are sorted in ascending order
+     */
     public record Order(SortField field, boolean ascending) {}
 
+    /**
+     * Message row returned by the search index with its display and synchronization fields.
+     *
+     * @param path location of the file or archive entry
+     * @param subject subject extracted from the message headers
+     * @param sender sender extracted from the archived message
+     * @param recipient message recipients from the envelope
+     * @param sent timestamp reported by the message
+     * @param snippet excerpt surrounding the search match
+     * @param unreadable number or state of files that could not be indexed
+     * @param owner owner of the operation or view
+     * @param status processing outcome shown to the caller or view
+     * @param origin source assigned to the indexed result
+     */
     public record Hit(String path, String subject, String sender, String recipient,
                       Instant sent, String snippet, boolean unreadable, long owner, String status, String origin) {
+        /**
+         * Builds the result identity from the path and, in catalog mode, its owning account.
+         *
+         * @return the result identity from the path and, in catalog mode, its owning account
+         */
         public String key() { return owner==0?path:owner+":"+path; }
     }
 
+    /**
+     * Page of matching messages with the total match count before pagination.
+     *
+     * @param total total number of matching entries before pagination
+     * @param hits matching rows on this result page
+     */
     public record Results(long total, List<Hit> hits) {
+        /**
+         * Captures the results state with a defensive copy of the supplied collection.
+         *
+         * @param total total number of matching entries before pagination
+         * @param hits matching rows on this result page
+         */
         public Results {
             hits = List.copyOf(hits);
         }
     }
 
-    /** The root row marks a completed scan, including a scan of an empty archive. */
+    /**
+     * The root row marks a completed scan, including a scan of an empty archive.
+     *
+     * @return the folder inventory published by the last completed scan
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Optional<List<String>> catalogFolders() throws SQLException {
         try (var connection = connect(false)) {
             return catalogFolders(connection);
         }
     }
 
+    /**
+     * Reads the folder inventory published by the last completed scan.
+     *
+     * @param connection open connection used by the operation
+     * @return the folder inventory published by the last completed scan
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private Optional<List<String>> catalogFolders(Connection connection) throws SQLException {
         try (var statement = connection.createStatement();
                 var rows =
@@ -203,6 +338,14 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Checks whether the account's archive root needs local verification before retention.
+     *
+     * @param connection open connection used by the operation
+     * @return true when the account's archive root needs local verification before retention
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private boolean requiresVerification(Connection connection) throws SQLException, IOException {
         if (owner == 0) return false;
         try (var query =
@@ -217,6 +360,12 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Rejects retention when the configured archive root cannot be verified.
+     *
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void checkRootForRetention() throws SQLException,IOException {
         try(var connection=connect(false)) {
             if(requiresVerification(connection))
@@ -224,6 +373,12 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Prepares the local index for synchronization with the selected mail account.
+     *
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void prepareSync() throws SQLException, IOException {
         boolean verify;
         try (var connection = connect(false)) {
@@ -235,6 +390,15 @@ public final class ArchiveIndex {
             throw new IOException("Archivwurzel nicht verfügbar.");
     }
 
+    /**
+     * Walks the mail root and publishes the updated index after a successful traversal.
+     *
+     * @param rebuild whether to reconstruct derived data even for unchanged files
+     * @param progress recipient of progress updates or saved reading position
+     * @return counts of indexed messages, unreadable files and discovered folders
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public ScanResult scan(boolean rebuild, IntConsumer progress) throws IOException, SQLException {
         try (var connection = connect(true);
                 var sql = connection.createStatement()) {
@@ -287,6 +451,16 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Queries matching messages with the requested scope, sort order and pagination.
+     *
+     * @param criteria folder scope and search expression
+     * @param order requested ordering of search results
+     * @param offset number of preceding results to skip
+     * @param limit maximum number of records to include
+     * @return matching messages with their total count
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Results search(Criteria criteria, List<Order> order, long offset, int limit) throws SQLException {
         if (offset < 0 || limit < 1 || limit > 250) {
             throw new IllegalArgumentException("Ungültige Ergebnisgrenze.");
@@ -370,6 +544,14 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Looks up the synchronization state attached to an indexed local message.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @param path location of the file or archive entry
+     * @return matching entry when present
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Optional<String> serverStatus(long account, String path) throws SQLException {
         if (account == 0) return Optional.empty();
         try (var connection = connect(false);
@@ -386,6 +568,15 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Binds the search text and folder constraints in SQL parameter order.
+     *
+     * @param statement prepared statement to bind or execute
+     * @param match matched rule or search expression
+     * @param folder folder within the current archive or mailbox scope
+     * @return the resulting count or position
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static int bindScope(PreparedStatement statement, String match, String folder)
             throws SQLException {
         int next = 1;
@@ -400,6 +591,12 @@ public final class ArchiveIndex {
         return next;
     }
 
+    /**
+     * Locates the interprocess lock used to serialize imports for this archive.
+     *
+     * @return resolved filesystem location
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     Path importLock() throws IOException {
         if(owner!=0) {
             var locks =
@@ -412,6 +609,13 @@ public final class ArchiveIndex {
         return database.resolveSibling(database.getFileName() + ".imap.lock");
     }
 
+    /**
+     * Opens the SQLite index using the requested transaction mode.
+     *
+     * @param writing whether the database connection will write changes
+     * @return the SQLite index using the requested transaction mode
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     Connection connect(boolean writing) throws SQLException {
         var config = new SQLiteConfig();
         config.setBusyTimeout(5_000);
@@ -421,6 +625,12 @@ public final class ArchiveIndex {
         return DriverManager.getConnection("jdbc:sqlite:" + database, config.toProperties());
     }
 
+    /**
+     * Derives a stable digest from the archive root for its per-user cache location.
+     *
+     * @param root root directory or model that bounds this operation
+     * @return stable lookup key used by the archive
+     */
     private static String cacheKey(Path root) {
         try {
             byte[] path = root.toString().getBytes(StandardCharsets.UTF_8);
@@ -430,22 +640,46 @@ public final class ArchiveIndex {
         }
     }
 
+    /**
+     * Aborts the current scan when the worker thread has been interrupted.
+     *
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static void checkScanCancelled() throws IOException {
         if (Thread.currentThread().isInterrupted()) {
             throw new java.io.InterruptedIOException("Indexierung abgebrochen.");
         }
     }
 
+    /** Filesystem visitor that stages mail folders and changed EML rows during one scan. */
     private final class ArchiveScan extends SimpleFileVisitor<Path> {
+        /** Whether to reconstruct derived data even for unchanged files. */
         private final boolean rebuild;
+        /** Recipient of progress updates or saved reading position. */
         private final IntConsumer progress;
+        /** Objects encountered during traversal. */
         private final PreparedStatement seen;
+        /** Prepared lookup of the last recorded file stamp. */
         private final PreparedStatement prior;
+        /** Prepared statement used to insert or refresh a catalog row. */
         private final PreparedStatement upsert;
+        /** Folder within the current archive or mailbox scope. */
         private final PreparedStatement folder;
+        /** Number of matching entries. */
         private int count;
+        /** Count of messages that could not be parsed during the scan. */
         private int unreadable;
 
+        /**
+         * Initializes the archive scan for archive index with the supplied rebuild.
+         *
+         * @param rebuild whether to reconstruct derived data even for unchanged files
+         * @param progress recipient of progress updates or saved reading position
+         * @param folder folder within the current archive or mailbox scope
+         * @param seen objects encountered during traversal
+         * @param prior earlier observation or prepared lookup
+         * @param upsert statement for inserting or updating indexed entries
+         */
         private ArchiveScan(boolean rebuild, IntConsumer progress, PreparedStatement folder, PreparedStatement seen,
                             PreparedStatement prior, PreparedStatement upsert) {
             this.rebuild = rebuild;
@@ -456,6 +690,7 @@ public final class ArchiveIndex {
             this.upsert = upsert;
         }
 
+        /** {@inheritDoc} */
         @Override
         public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attrs) throws IOException {
             checkScanCancelled();
@@ -470,6 +705,7 @@ public final class ArchiveIndex {
             return FileVisitResult.CONTINUE;
         }
 
+        /** {@inheritDoc} */
         @Override
         public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
             checkScanCancelled();
@@ -491,6 +727,14 @@ public final class ArchiveIndex {
             return FileVisitResult.CONTINUE;
         }
 
+        /**
+         * Reads and indexes the EML file when its stored stamp can no longer be reused.
+         *
+         * @param key lookup key within the current collection or archive
+         * @param stamp file size and modification time used for change detection
+         * @throws SQLException if the archive catalog cannot execute the database operation
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         private void indexIfChanged(String key, ArchiveFolder.Stamp stamp) throws SQLException, IOException {
             prior.setString(1, key);
             try (var rows = prior.executeQuery()) {
@@ -549,9 +793,16 @@ public final class ArchiveIndex {
         }
     }
 
+    /** Wraps a database failure for propagation through filesystem traversal. */
     private static final class ScanFailure extends IOException {
+        /** Database failure captured while visiting archive files. */
         private final SQLException sqlException;
 
+        /**
+         * Initializes the scan failure for archive index with the supplied failure.
+         *
+         * @param failure error to report or callback receiving a failure
+         */
         private ScanFailure(SQLException failure) {
             super(failure);
             sqlException = failure;

@@ -12,25 +12,58 @@ import java.time.*;
 import java.util.*;
 import java.util.function.Consumer;
 
+/** Archives JMAP Email objects and reconciles their memberships with the local account inventory. */
 public final class JmapImport {
+    /** Time source used for retention and progress decisions. */
     private final Clock clock;
 
+    /** Initializes the JMAP import. */
     public JmapImport() {
         this(Clock.systemUTC());
     }
 
+    /**
+     * Initializes the JMAP import with the supplied clock.
+     *
+     * @param clock time source used for retention and progress decisions
+     */
     JmapImport(Clock clock) {
         this.clock = clock;
     }
 
+    /** Email used by JMAP import. */
     private static final List<String> EMAIL =
             List.of("id", "blobId", "mailboxIds", "receivedAt", "size");
+    /** Box used by JMAP import. */
     private static final List<String> BOX = List.of("id", "parentId", "name", "myRights");
 
+    /**
+     * Outcome of the JMAP download, local scan and retention operations.
+     *
+     * @param scan result or context of the local scan
+     * @param downloaded number of messages retrieved during synchronization
+     * @param deleted number or inventory of removed entries
+     */
     public record Result(ArchiveIndex.ScanResult scan, int downloaded, int deleted) {}
 
+    /**
+     * Server objects keyed by identifier and the state token they represent.
+     *
+     * @param items selected or retained items to process
+     * @param state state captured for subsequent processing
+     */
     private record Inventory(Map<String, JsonObject> items, String state) {}
 
+    /**
+     * Reconciles JMAP mailbox and email inventories with the local account and its archived files.
+     *
+     * @param index search index for the active mail archive
+     * @param source input location, object or synchronization source
+     * @param secret credential used to authenticate the connection
+     * @param progress recipient of progress updates or saved reading position
+     * @return counts and state produced by the completed operation
+     * @throws Exception if the underlying operation cannot be completed
+     */
     public Result run(
             ArchiveIndex index,
             ArchiveDatabase.Source source,
@@ -42,6 +75,16 @@ public final class JmapImport {
         }
     }
 
+    /**
+     * Reconciles JMAP mailbox and email inventories with the local account and its archived files.
+     *
+     * @param index search index for the active mail archive
+     * @param source input location, object or synchronization source
+     * @param client connected JMAP session used for server calls
+     * @param progress recipient of progress updates or saved reading position
+     * @return counts and state produced by the completed operation
+     * @throws Exception if the underlying operation cannot be completed
+     */
     Result run(
             ArchiveIndex index,
             ArchiveDatabase.Source source,
@@ -74,6 +117,15 @@ public final class JmapImport {
         }
     }
 
+    /**
+     * Stores or checks the selected server account before reusing synchronization state.
+     *
+     * @param db database connection or fixture catalog
+     * @param source input location, object or synchronization source
+     * @param account account whose archive or server bindings are being accessed
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static void pinAccount(Connection db, String source, String account)
             throws SQLException, IOException {
         try (var s = db.createStatement()) {
@@ -95,8 +147,27 @@ public final class JmapImport {
         }
     }
 
+    /**
+     * Outcome of storing JMAP messages and the candidates for the retention pass.
+     *
+     * @param downloaded number of messages retrieved during synchronization
+     * @param candidates entries awaiting eligibility or identity checks
+     */
     private record Archived(int downloaded, List<String> candidates) {}
 
+    /**
+     * Stores downloaded email blobs in their included mailbox placements.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param store connected IMAP store or local synchronization store
+     * @param profile server settings and synchronization scope for the account
+     * @param boxes mailbox inventory keyed by server identifier
+     * @param emails email objects in the current server inventory
+     * @param cutoff oldest timestamp exempt from retention
+     * @param progress recipient of progress updates or saved reading position
+     * @return download counts and verified retention candidates
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static Archived archive(
             JmapClient client,
             SyncStore store,
@@ -159,6 +230,15 @@ public final class JmapImport {
         return new Archived(downloaded, candidates);
     }
 
+    /**
+     * Persists mailbox and email inventories together with their JMAP state tokens.
+     *
+     * @param db database connection or fixture catalog
+     * @param source input location, object or synchronization source
+     * @param boxes mailbox inventory keyed by server identifier
+     * @param emails email objects in the current server inventory
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void checkpoint(Connection db, String source, Inventory boxes, Inventory emails)
             throws SQLException {
         db.setAutoCommit(false);
@@ -178,6 +258,18 @@ public final class JmapImport {
         }
     }
 
+    /**
+     * Rechecks remote membership and the local copy before destroying expired JMAP emails.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param store connected IMAP store or local synchronization store
+     * @param source input location, object or synchronization source
+     * @param emails email objects in the current server inventory
+     * @param candidates entries awaiting eligibility or identity checks
+     * @param cutoff oldest timestamp exempt from retention
+     * @return number or inventory of removed entries
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static int expire(
             JmapClient client,
             SyncStore store,
@@ -234,6 +326,17 @@ public final class JmapImport {
         return deleted;
     }
 
+    /**
+     * Checks whether the message satisfies the retention scope and age conditions.
+     *
+     * @param e entry or exception being handled
+     * @param profile server settings and synchronization scope for the account
+     * @param boxes mailbox inventory keyed by server identifier
+     * @param cutoff oldest timestamp exempt from retention
+     * @param client connected JMAP session used for server calls
+     * @return true when the message meets the retention conditions
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static boolean eligible(
             JsonObject e,
             ArchiveDatabase.Profile profile,
@@ -258,6 +361,13 @@ public final class JmapImport {
         return true;
     }
 
+    /**
+     * Checks that the inventory accounts for the server-visible mailboxes.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param boxes mailbox inventory keyed by server identifier
+     * @return true when the relevant remote mailboxes are fully visible
+     */
     private static boolean completeVisibility(JmapClient client, Map<String, JsonObject> boxes) {
         return client.personal
                 && boxes.values().stream()
@@ -268,6 +378,15 @@ public final class JmapImport {
                                                 .getAsBoolean());
     }
 
+    /**
+     * Tests whether a mailbox belongs to any configured subtree.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param profile server settings and synchronization scope for the account
+     * @param boxes mailbox inventory keyed by server identifier
+     * @return true when a mailbox belongs to any configured subtree
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static boolean included(
             String id, ArchiveDatabase.Profile profile, Map<String, JsonObject> boxes)
             throws IOException {
@@ -281,6 +400,14 @@ public final class JmapImport {
         return false;
     }
 
+    /**
+     * Resolves a server mailbox identifier into its hierarchy of path segments.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param boxes mailbox inventory keyed by server identifier
+     * @return parts
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static List<String> path(String id, Map<String, JsonObject> boxes) throws IOException {
         var parts = new ArrayList<String>();
         var visited = new HashSet<String>();
@@ -294,6 +421,16 @@ public final class JmapImport {
         return parts;
     }
 
+    /**
+     * Loads the stored or server-provided inventory for the requested JMAP data type.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param db database connection or fixture catalog
+     * @param source input location, object or synchronization source
+     * @param kind JMAP object type or entry category
+     * @return the reconciled object inventory and its state token
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static Inventory inventory(JmapClient client, Connection db, String source, String kind)
             throws Exception {
         String state = null;
@@ -357,6 +494,16 @@ public final class JmapImport {
         throw new IOException("JMAP-Bestand änderte sich während der Inventur.");
     }
 
+    /**
+     * Advances a retained inventory from its checkpoint to the current server state.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param kind JMAP object type or entry category
+     * @param items selected or retained items to process
+     * @param state state captured for subsequent processing
+     * @return the reconciled object inventory and its state token
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static Inventory catchUp(
             JmapClient client, String kind, Map<String, JsonObject> items, String state)
             throws Exception {
@@ -365,6 +512,16 @@ public final class JmapImport {
         return changes(client, kind, items, state);
     }
 
+    /**
+     * Applies successive JMAP change pages to the retained object map.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param kind JMAP object type or entry category
+     * @param items selected or retained items to process
+     * @param state state captured for subsequent processing
+     * @return the reconciled object inventory and its state token
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static Inventory changes(
             JmapClient client, String kind, Map<String, JsonObject> items, String state)
             throws Exception {
@@ -390,6 +547,15 @@ public final class JmapImport {
         }
     }
 
+    /**
+     * Requests selected Email or Mailbox properties for the supplied IDs.
+     *
+     * @param client connected JMAP session used for server calls
+     * @param kind JMAP object type or entry category
+     * @param ids identifiers included in this operation
+     * @return JSON response or configuration object
+     * @throws Exception if the underlying operation cannot be completed
+     */
     private static JsonObject get(JmapClient client, String kind, List<String> ids)
             throws Exception {
         var args = new HashMap<String, Object>();
@@ -398,6 +564,12 @@ public final class JmapImport {
         return client.call(kind + "/get", args);
     }
 
+    /**
+     * Merges returned objects into the inventory keyed by server identifier.
+     *
+     * @param items selected or retained items to process
+     * @param response response object received from the server
+     */
     private static void addList(Map<String, JsonObject> items, JsonObject response) {
         for (var value : response.getAsJsonArray("list")) {
             var o = value.getAsJsonObject();
@@ -407,6 +579,15 @@ public final class JmapImport {
             ids(response, "notFound").forEach(items::remove);
     }
 
+    /**
+     * Replaces the persisted inventory and state for one synchronization source and data type.
+     *
+     * @param db database connection or fixture catalog
+     * @param source input location, object or synchronization source
+     * @param kind JMAP object type or entry category
+     * @param inventory observed archive or remote object collection
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static void save(Connection db, String source, String kind, Inventory inventory)
             throws SQLException {
         try (var p = db.prepareStatement("DELETE FROM jmap_object WHERE source=? AND kind=?")) {

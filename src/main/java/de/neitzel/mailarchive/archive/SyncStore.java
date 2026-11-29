@@ -11,6 +11,7 @@ import java.util.*;
 
 /** Durable file placements shared by both transports. All paths are relative to one account. */
 final class SyncStore {
+    /** SQL used for status SQL in the archive catalog. */
     static final String STATUS_SQL =
             """
             coalesce((SELECT CASE WHEN max(r.present)=1 THEN 'Lokal und auf dem Server'
@@ -22,6 +23,12 @@ final class SyncStore {
               HAVING count(*)>0),'Serverstatus unbekannt')
             """;
 
+    /**
+     * Creates the SQLite tables that retain server bindings and their local file fingerprints.
+     *
+     * @param c open database connection
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     static void schema(Connection c) throws SQLException {
         try (var s = c.createStatement()) {
             s.executeUpdate(
@@ -52,6 +59,17 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Persisted association between a remote object, mailbox and verified archive file.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @param path location of the file or archive entry
+     * @param hash stored content digest
+     * @param size byte size used for file verification
+     * @param modified last observed modification timestamp
+     * @param present observed server-presence flag
+     */
     record Entry(
             String object,
             String box,
@@ -61,23 +79,53 @@ final class SyncStore {
             String modified,
             int present) {}
 
+    /**
+     * Mailbox membership observed for a locally stored server object.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @param path location of the file or archive entry
+     */
     record Member(String object, String box, String path) {}
 
+    /**
+     * Local message copy and digest verified before installing a server binding.
+     *
+     * @param file file accessed by the operation
+     * @param fingerprint content signature used to verify the local copy
+     */
     record Payload(Path file, ImapArchive.Fingerprint fingerprint) implements AutoCloseable {
+        /** {@inheritDoc} */
         @Override
         public void close() throws IOException {
             Files.deleteIfExists(file);
         }
     }
 
+    /** Search index for the active mail archive. */
     final ArchiveIndex index;
+    /** SQLite connection used to update this archive catalog. */
     final Connection db;
+    /** Input location, object or synchronization source. */
     final String source;
+    /** Mail synchronization protocol to use. */
     private final String protocol;
+    /** Previously recorded state or navigation action. */
     private final List<Entry> previous = new ArrayList<>();
+    /** Lookup of by object maintained by sync store. */
     private final Map<String, List<Entry>> byObject = new HashMap<>();
+    /** Objects encountered during traversal. */
     private final Set<Member> seen = new HashSet<>();
 
+    /**
+     * Initializes the sync store with the supplied index.
+     *
+     * @param index search index for the active mail archive
+     * @param db database connection or fixture catalog
+     * @param source input location, object or synchronization source
+     * @param protocol mail synchronization protocol to use
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     SyncStore(ArchiveIndex index, Connection db, String source, String protocol)
             throws SQLException {
         this.index = index;
@@ -108,14 +156,31 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Reads the catalog's previously observed remote bindings for this source.
+     *
+     * @return the catalog's previously observed remote bindings for this source
+     */
     List<Entry> knownEntries() {
         return List.copyOf(previous);
     }
 
+    /**
+     * Reads all local placements associated with the remote object.
+     *
+     * @param object object identifier or JSON object being processed
+     * @return all local placements associated with the remote object
+     */
     List<Entry> entries(String object) {
         return byObject.getOrDefault(object, List.of());
     }
 
+    /**
+     * Checks that the recorded location still identifies a reusable local file.
+     *
+     * @param e stored remote-object binding
+     * @return true if the observed contents still match the stored reference
+     */
     boolean valid(Entry e) {
         try {
             var stamp = ArchiveFolder.Stamp.read(index.getArchive().message(e.path()));
@@ -125,6 +190,14 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Compares the archived message against its recorded fingerprint.
+     *
+     * @param e stored remote-object binding
+     * @param server server connection or local protocol fixture
+     * @return true if the observed contents still match the stored reference
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     boolean verifies(Entry e, ImapArchive.Fingerprint server) throws IOException {
         if (!valid(e) || server.bytes() != e.size() || !server.sha256().equals(e.hash()))
             return false;
@@ -148,6 +221,14 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Stores a downloaded message payload with its verified fingerprint.
+     *
+     * @param raw unmodified bytes or text from the source
+     * @param expected expected state or content used for verification
+     * @return the payload produced by this operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     Payload download(InputStream raw, long expected) throws IOException {
         var temp = Files.createTempFile(index.getArchive().root(), ".mailarchive-", ".part");
         try {
@@ -170,6 +251,13 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Resolves mailbox path segments under the archive root and validates the resulting local directory.
+     *
+     * @param segments mailbox or archive path components
+     * @return the resulting text
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     String directory(List<String> segments) throws IOException {
         Path parent = index.getArchive().root();
         if (!parent.toRealPath().equals(parent))
@@ -204,6 +292,13 @@ final class SyncStore {
         return index.getArchive().key(parent);
     }
 
+    /**
+     * Records a mailbox membership encountered in the current scan.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void observeMembership(String object, String box) throws SQLException {
         for (var e : entries(object)) {
             if (e.box().equals(box)) {
@@ -213,6 +308,15 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Looks for an existing verified file in the required mailbox placement.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @param directory filesystem directory on which the operation acts
+     * @return whether the operation applies in the current state
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     boolean reuse(String object, String box, String directory) throws SQLException {
         for (var e : entries(object)) {
             if (e.box().equals(box) && parent(e.path()).equals(directory) && valid(e)) {
@@ -224,11 +328,28 @@ final class SyncStore {
         return false;
     }
 
+    /**
+     * Extracts the parent folder key of a stored slash-separated path.
+     *
+     * @param path location of the file or archive entry
+     * @return the parent folder key of a stored slash-separated path
+     */
     private static String parent(String path) {
         int pos = path.lastIndexOf('/');
         return pos < 0 ? "" : path.substring(0, pos);
     }
 
+    /**
+     * Places a verified message under the archive root and records the remote binding.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @param directory filesystem directory on which the operation acts
+     * @param verifiedFile local copy with a verified content digest
+     * @param bytes raw message or resource bytes
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void place(
             String object,
             String box,
@@ -324,10 +445,24 @@ final class SyncStore {
         seen.add(new Member(object, box, key));
     }
 
+    /**
+     * Updates the binding after its mailbox membership disappears from the scan.
+     *
+     * @param object object identifier or JSON object being processed
+     * @param box remote mailbox binding
+     * @param wholeAccount whether the inventory covers the entire remote account
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void removedBinding(String object, String box, boolean wholeAccount) throws SQLException {
         for (var e : entries(object)) if (e.box().equals(box)) touch(e, wholeAccount ? 0 : -1);
     }
 
+    /**
+     * Marks the object's retained bindings as removed on the server.
+     *
+     * @param object object identifier or JSON object being processed
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void deleted(String object) throws SQLException {
         try (var p =
                 db.prepareStatement(
@@ -341,6 +476,13 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Writes the latest presence state and observation time for one binding.
+     *
+     * @param e stored remote-object binding
+     * @param state state captured for subsequent processing
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private void touch(Entry e, int state) throws SQLException {
         try (var p =
                 db.prepareStatement(
@@ -357,6 +499,14 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Commits the membership reconciliation for the completed scan.
+     *
+     * @param complete whether the inventory covers the entire selected scope
+     * @param trackMoves whether to follow placements across mailboxes
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void finish(boolean complete, boolean trackMoves) throws SQLException, IOException {
         var seenObjects = new HashSet<String>();
         for (var member : seen) seenObjects.add(member.object());
@@ -376,6 +526,13 @@ final class SyncStore {
         }
     }
 
+    /**
+     * Removes the obsolete placement after a mailbox move has been reconciled.
+     *
+     * @param old old
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private void removeMovedPlacement(Entry old) throws SQLException, IOException {
         try (var p =
                 db.prepareStatement(

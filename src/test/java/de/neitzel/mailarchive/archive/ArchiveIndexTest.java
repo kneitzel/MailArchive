@@ -12,10 +12,17 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises archive index behavior using isolated fixtures. */
 class ArchiveIndexTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;
 
+    /**
+     * Verifies that the archive index opens go layout and searches across subfolders with stable paging.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void opensGoLayoutAndSearchesAcrossSubfoldersWithStablePaging() throws Exception {
         Path account = Files.createDirectory(temporary.resolve("account"));
@@ -60,6 +67,11 @@ class ArchiveIndexTest {
         assertFalse(Files.exists(archive.resolve("database.search.db")));
     }
 
+    /**
+     * Verifies that the archive index rescans new changed removed files and rebuilds same stamp changes.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void rescansNewChangedRemovedFilesAndRebuildsSameStampChanges() throws Exception {
         Path root = Files.createDirectory(temporary.resolve("eml"));
@@ -93,6 +105,11 @@ class ArchiveIndexTest {
                 "thirdy").total());
     }
 
+    /**
+     * Verifies that cancelled scan keeps previous index and does not follow links.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void cancelledScanKeepsPreviousIndexAndDoesNotFollowLinks() throws Exception {
         Path root = Files.createDirectory(temporary.resolve("eml"));
@@ -117,6 +134,11 @@ class ArchiveIndexTest {
         assertThrows(java.io.IOException.class, () -> archive.checkExportTarget(root.resolve("new.eml")));
     }
 
+    /**
+     * Verifies that the archive index migrates existing index and preserves IMAP bindings on rebuild.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void migratesExistingIndexAndPreservesImapBindingsOnRebuild() throws Exception {
         var archive = ArchiveFolder.open(Files.createDirectory(temporary.resolve("eml")));
@@ -142,6 +164,11 @@ class ArchiveIndexTest {
         }
     }
 
+    /**
+     * Verifies that the archive index publishes folders and search together and recognizes completed empty archive.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void publishesFoldersAndSearchTogetherAndRecognizesCompletedEmptyArchive() throws Exception {
         var root = Files.createDirectory(temporary.resolve("eml"));
@@ -168,10 +195,29 @@ class ArchiveIndexTest {
         assertEquals("Neu/mail.eml", find(reopened, "Suchwort").hits().getFirst().path());
     }
 
+    /**
+     * Searches the fixture index and returns its matching message rows.
+     *
+     * @param index search index for the active mail archive
+     * @param input source text, stream or form data to consume
+     * @return matching messages with their total count
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static ArchiveIndex.Results find(ArchiveIndex index, String input) throws Exception {
         return index.search(new ArchiveIndex.Criteria("", input, false), List.of(), 0, 50);
     }
 
+    /**
+     * Prepares the message used to exercise archive index fixture.
+     *
+     * @param root root directory or model that bounds this operation
+     * @param path location of the file or archive entry
+     * @param subject subject extracted from the message headers
+     * @param sender sender extracted from the archived message
+     * @param text text to parse, index or display
+     * @return resolved filesystem location
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static Path message(Path root, String path, String subject, String sender, String text) throws Exception {
         Path file = root.resolve(path);
         Files.createDirectories(file.getParent());

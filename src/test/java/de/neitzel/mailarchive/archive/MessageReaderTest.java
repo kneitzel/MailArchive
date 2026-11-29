@@ -9,10 +9,17 @@ import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises message reader behavior using isolated fixtures. */
 class MessageReaderTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;
 
+    /**
+     * Verifies that decodes alternative and related bodies and saves attachment without changing EML.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void decodesAlternativeAndRelatedBodiesAndSavesAttachmentWithoutChangingEml() throws Exception {
         Path eml = Files.writeString(temporary.resolve("message.eml"), """
@@ -91,6 +98,11 @@ class MessageReaderTest {
                 eml, preview, attachment, temporary.resolve("stale.bin")));
     }
 
+    /**
+     * Verifies that makes HTML only messages searchable without indexing hidden script or style.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void makesHtmlOnlyMessagesSearchableWithoutIndexingHiddenScriptOrStyle() throws Exception {
         Path file = Files.writeString(temporary.resolve("html.eml"), """

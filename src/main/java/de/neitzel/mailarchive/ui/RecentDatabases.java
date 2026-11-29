@@ -10,11 +10,28 @@ import java.nio.file.*;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Persists the user's recently opened mail catalogs and language selection.
+ *
+ * @param file file accessed by the operation
+ */
 record RecentDatabases(Path file) {
+    /**
+     * Decodes the ordered paths in the recent catalog history.
+     *
+     * @return the ordered paths in the recent catalog history
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     List<Path> paths() throws IOException {
         return paths(read());
     }
 
+    /**
+     * Reads the per-user settings document, supplying defaults for a missing file.
+     *
+     * @return the per-user settings document, supplying defaults for a missing file
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private JsonObject read() throws IOException {
         if (Files.notExists(file)) return new JsonObject();
         try {
@@ -24,6 +41,13 @@ record RecentDatabases(Path file) {
         }
     }
 
+    /**
+     * Decodes the ordered paths in the recent catalog history.
+     *
+     * @param settings configuration values used for the operation
+     * @return the ordered paths in the recent catalog history
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private static List<Path> paths(JsonObject settings) throws IOException {
         var result = new ArrayList<Path>();
         try {
@@ -39,6 +63,12 @@ record RecentDatabases(Path file) {
         return result;
     }
 
+    /**
+     * Resolves the catalog path before recording it in recent history.
+     *
+     * @param database SQLite catalog or index backing the operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void remember(Path database) throws IOException {
         Path canonical = database.toRealPath();
         update(settings -> {
@@ -53,11 +83,23 @@ record RecentDatabases(Path file) {
         });
     }
 
+    /**
+     * Reads the user's saved interface language preference.
+     *
+     * @return the user's saved interface language preference
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     java.util.Locale language() throws IOException {
         var value = read().get("language");
         return value == null || !value.isJsonPrimitive() ? null : java.util.Locale.forLanguageTag(value.getAsString());
     }
 
+    /**
+     * Persists the selected application language.
+     *
+     * @param locale locale used for user-visible messages
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     void rememberLanguage(java.util.Locale locale) throws IOException {
         update(settings -> {
             settings.addProperty("language", locale.toLanguageTag());
@@ -65,11 +107,25 @@ record RecentDatabases(Path file) {
         });
     }
 
+    /** Updates the settings JSON and reports whether persistence is necessary. */
     @FunctionalInterface
     private interface Change {
+        /**
+         * Applies a settings edit and indicates whether the file needs rewriting.
+         *
+         * @param settings configuration values used for the operation
+         * @return true when the file needs rewriting
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         boolean apply(JsonObject settings) throws IOException;
     }
 
+    /**
+     * Serializes settings updates under a file lock and preserves unrelated properties.
+     *
+     * @param change edit to apply to the retained state
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     private void update(Change change) throws IOException {
         Files.createDirectories(file.getParent());
         try (var channel = FileChannel.open(file.resolveSibling("config.lock"),

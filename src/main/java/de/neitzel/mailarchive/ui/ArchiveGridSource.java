@@ -15,25 +15,39 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 
+/** Translates paged DataGrid requests into queries against the archive search index. */
 final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
+    /** Capabilities used by archive grid source. */
     private static final SourceCapabilities CAPABILITIES = new SourceCapabilities(true, false, 250);
 
+    /** Search index for the active mail archive. */
     private final ArchiveIndex index;
+    /** Executor for background archive grid source work. */
     private final ExecutorService executor;
 
+    /** Folder scope and search expression. */
     private final ArchiveIndex.Criteria criteria;
 
+    /**
+     * Initializes the archive grid source with the supplied index.
+     *
+     * @param index search index for the active mail archive
+     * @param executor worker used to schedule background work
+     * @param criteria folder scope and search expression
+     */
     ArchiveGridSource(ArchiveIndex index, ExecutorService executor, ArchiveIndex.Criteria criteria) {
         this.index = index;
         this.executor = executor;
         this.criteria = criteria;
     }
 
+    /** {@inheritDoc} */
     @Override
     public SourceCapabilities capabilities() {
         return CAPABILITIES;
     }
 
+    /** {@inheritDoc} */
     @Override
     public QueryExecution<String, ArchiveIndex.Hit> query(GridQuery query) {
         capabilities().validate(query.page());
@@ -60,6 +74,14 @@ final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
         };
     }
 
+    /**
+     * Maps DataGrid sort and page parameters to an archive search and returns the matching rows.
+     *
+     * @param query search expression or prepared query
+     * @param page page being requested or displayed
+     * @return the page result produced by this operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private PageResult<String, ArchiveIndex.Hit> fetch(GridQuery query, PageRequest.Paged page)
             throws SQLException {
         var order = query.sort().stream().map(sort -> new ArchiveIndex.Order(

@@ -8,17 +8,44 @@ import java.nio.file.Path;
 import java.sql.*;
 import java.util.*;
 
+/**
+ * SQLite catalog that associates local mail roots with accounts and their synchronization profiles.
+ *
+ * @param file file accessed by the operation
+ */
 public record ArchiveDatabase(Path file) {
+    /** Identifier used to recognize archive database data. */
     private static final int APPLICATION = 0x4d41494c;
+    /** JSON codec used for the persisted or exchanged archive data. */
     private static final Gson JSON = new Gson();
 
+    /**
+     * Registered account and the local root containing its archived messages.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param name name used to register, select or present the item
+     * @param root root directory or model that bounds this operation
+     */
     public record Account(long id, String name, Path root) {
+        /** {@inheritDoc} */
         @Override
         public String toString() {
             return name;
         }
     }
 
+    /**
+     * Persisted server connection settings and the mailbox scope and age policy for synchronization.
+     *
+     * @param protocol mail synchronization protocol to use
+     * @param endpoint JMAP discovery or service address
+     * @param user login name for the server connection
+     * @param remoteAccount identifier of the remote account used for synchronization
+     * @param port TCP port of the mail server
+     * @param security transport security mode required by the connection
+     * @param folders folder names or records in the current scope
+     * @param days retention interval in days
+     */
     public record Profile(
             String protocol,
             String endpoint,
@@ -28,11 +55,29 @@ public record ArchiveDatabase(Path file) {
             String security,
             List<String> folders,
             int days) {
+        /**
+         * Captures the connection profile with a defensive copy of its folder selection.
+         *
+         * @param protocol mail synchronization protocol to use
+         * @param endpoint JMAP discovery or service address
+         * @param user login name for the server connection
+         * @param remoteAccount identifier of the remote account used for synchronization
+         * @param port TCP port of the mail server
+         * @param security transport security mode required by the connection
+         * @param folders folder names or records in the current scope
+         * @param days retention interval in days
+         */
         public Profile {
             folders = List.copyOf(folders);
             if (days < 0) throw new IllegalArgumentException("Ungültige Frist.");
         }
 
+        /**
+         * Converts between persisted IMAP profile data and the importer settings.
+         *
+         * @param settings configuration values used for the operation
+         * @return connection profile with the requested protocol settings
+         */
         public static Profile imap(ImapImport.Settings settings) {
             return new Profile(
                     "IMAP",
@@ -45,18 +90,43 @@ public record ArchiveDatabase(Path file) {
                     settings.retentionDays());
         }
 
+        /**
+         * Converts between persisted IMAP profile data and the importer settings.
+         *
+         * @return connection, mailbox and retention settings
+         */
         public ImapImport.Settings imap() {
             return new ImapImport.Settings(
                     endpoint, port, ImapImport.Security.valueOf(security), user, folders, days);
         }
 
+        /**
+         * Serializes the protocol, endpoint, login, remote account, port and security mode as the stable source key.
+         *
+         * @return stable lookup key used by the archive
+         */
         String identity() {
             return JSON.toJson(List.of(protocol, endpoint, user, remoteAccount, port, security));
         }
     }
 
+    /**
+     * Catalog identifier of a configured synchronization profile.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param profile server settings and synchronization scope for the account
+     */
     public record Source(String id, Profile profile) {}
 
+    /**
+     * Opens the selected SQLite catalog, creating its schema when requested.
+     *
+     * @param file file accessed by the operation
+     * @param create whether to create a missing catalog or storage object
+     * @return database connection or fixture catalog
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public static ArchiveDatabase open(Path file, boolean create) throws SQLException, IOException {
         if (create) Files.createFile(file);
         var db = new ArchiveDatabase(file.toRealPath());
@@ -96,10 +166,22 @@ public record ArchiveDatabase(Path file) {
         return db;
     }
 
+    /**
+     * Opens a SQLite connection with the catalog's transaction and busy-timeout settings.
+     *
+     * @return the open SQLite connection
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private Connection connect() throws SQLException {
         return DriverManager.getConnection("jdbc:sqlite:" + file);
     }
 
+    /**
+     * Reads the configured mail accounts available in this catalog.
+     *
+     * @return the configured mail accounts available in this catalog
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public List<Account> accounts() throws SQLException {
         try (var c = connect();
                 var s = c.createStatement();
@@ -111,10 +193,29 @@ public record ArchiveDatabase(Path file) {
         }
     }
 
+    /**
+     * Registers a new account with a local mail directory.
+     *
+     * @param name name used to register, select or present the item
+     * @param directory filesystem directory on which the operation acts
+     * @return registered account and its local archive root
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Account register(String name, Path directory) throws IOException, SQLException {
         return locate(0, name, directory);
     }
 
+    /**
+     * Associates the account with its canonical local directory after checking placement constraints.
+     *
+     * @param id identifier used to look up the corresponding record
+     * @param name name used to register, select or present the item
+     * @param directory filesystem directory on which the operation acts
+     * @return registered account and its local archive root
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Account locate(long id, String name, Path directory) throws IOException, SQLException {
         var root = directory.toRealPath();
         if (!Files.isDirectory(root) || name.isBlank())
@@ -149,12 +250,27 @@ public record ArchiveDatabase(Path file) {
         return new Account(id, name.strip(), root);
     }
 
+    /**
+     * Initializes an index scoped to the account and its local EML files.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @param reader component that parses or displays the document
+     * @return search index for the active mail archive
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public ArchiveIndex index(Account account, MessageReader reader) throws SQLException {
         var index = new ArchiveIndex(new ArchiveFolder(account.root()), file, reader, account.id());
         index.initialize();
         return index;
     }
 
+    /**
+     * Looks up the synchronization source currently selected for the account.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @return synchronization source and connection profile
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Source active(long account) throws SQLException {
         try (var c = connect();
                 var p =
@@ -170,6 +286,14 @@ public record ArchiveDatabase(Path file) {
         }
     }
 
+    /**
+     * Stores the connection profile and selects its source for subsequent synchronization.
+     *
+     * @param account account whose archive or server bindings are being accessed
+     * @param profile server settings and synchronization scope for the account
+     * @return synchronization source and connection profile
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Source configure(long account, Profile profile) throws SQLException {
         try (var c = connect()) {
             c.setAutoCommit(false);

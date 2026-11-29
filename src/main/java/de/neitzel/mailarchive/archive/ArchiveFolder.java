@@ -9,7 +9,19 @@ import java.nio.file.attribute.FileTime;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 
+/**
+ * Validated root of an EML archive and conversion boundary between filesystem paths and portable message keys.
+ *
+ * @param root root directory or model that bounds this operation
+ */
 public record ArchiveFolder(Path root) {
+    /**
+     * Resolves the chosen directory to a real path before using it as an archive.
+     *
+     * @param selected value or rows currently selected
+     * @return validated local EML archive root
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public static ArchiveFolder open(Path selected) throws IOException {
         Path root = selected.toRealPath();
         if (!Files.isDirectory(root)) {
@@ -23,12 +35,25 @@ public record ArchiveFolder(Path root) {
         return new ArchiveFolder(root);
     }
 
+    /**
+     * Converts a path under the root to the slash-separated key used in the catalog.
+     *
+     * @param path location of the file or archive entry
+     * @return stable lookup key used by the archive
+     */
     String key(Path path) {
         return StreamSupport.stream(root.relativize(path).spliterator(), false)
                 .map(Path::toString)
                 .collect(Collectors.joining("/"));
     }
 
+    /**
+     * Resolves a stored key to a regular EML file beneath the archive root.
+     *
+     * @param key lookup key within the current collection or archive
+     * @return real
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public Path message(String key) throws IOException {
         Path target = root.resolve(key).normalize();
         if (!target.startsWith(root) || !isMessage(target)
@@ -42,22 +67,53 @@ public record ArchiveFolder(Path root) {
         return real;
     }
 
+    /**
+     * Rejects an export into the archive so an attachment cannot overwrite archived content.
+     *
+     * @param destination target location for the file or operation
+     * @throws IOException if the required file cannot be accessed or its contents are invalid
+     */
     public void checkExportTarget(Path destination) throws IOException {
         if (destination.toAbsolutePath().getParent().toRealPath().startsWith(root)) {
             throw new IOException("Bitte einen Zielordner außerhalb des EML-Archivs wählen.");
         }
     }
 
+    /**
+     * Recognizes the EML suffix without depending on filename case.
+     *
+     * @param path location of the file or archive entry
+     * @return true when the path has an EML extension
+     */
     static boolean isMessage(Path path) {
         String name = path.getFileName().toString();
         return name.length() >= 4 && name.regionMatches(true, name.length() - 4, ".eml", 0, 4);
     }
 
+    /**
+     * File size and modification time used to detect changes on a later scan.
+     *
+     * @param size byte size used for file verification
+     * @param modified last observed modification timestamp
+     */
     public record Stamp(long size, FileTime modified) {
+        /**
+         * Reads the file size and modification time used to detect later changes.
+         *
+         * @param file file accessed by the operation
+         * @return file size and last modification time
+         * @throws IOException if the required file cannot be accessed or its contents are invalid
+         */
         public static Stamp read(Path file) throws IOException {
             return from(Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
         }
 
+        /**
+         * Builds the stored file stamp from filesystem attributes.
+         *
+         * @param attrs filesystem attributes collected during traversal
+         * @return the stored file stamp from filesystem attributes
+         */
         static Stamp from(BasicFileAttributes attrs) {
             return new Stamp(attrs.size(), attrs.lastModifiedTime());
         }

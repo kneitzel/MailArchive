@@ -6,14 +6,23 @@ import java.util.Locale;
 import de.neitzel.core.config.ApplicationDirectories;
 import java.io.IOException;
 
+/** Loads and persists the language used by the mail archive interface. */
 final class MailLanguage {
+    /** Settings used by mail language. */
     static final RecentDatabases SETTINGS = new RecentDatabases(
             ApplicationDirectories.configurationDirectory("MailArchive").resolve("config.json"));
+    /** Languages used by mail language. */
     static final Localizer LANGUAGES = new Localizer(initial(), Locale.GERMAN,
             new Localizer.Catalog(MailArchiveApp.class, "MailArchive", "de.neitzel.mailarchive"), LanguageMenu.CATALOG);
 
+    /** Restricts construction to the static operations on this type. */
     private MailLanguage() {}
 
+    /**
+     * Loads the saved mail interface language with a fallback if settings cannot be read.
+     *
+     * @return the saved mail interface language with a fallback if settings cannot be read
+     */
     private static Locale initial() {
         try {
             return SETTINGS.language();
@@ -23,6 +32,11 @@ final class MailLanguage {
         }
     }
 
+    /**
+     * Persists a change of the mail interface language.
+     *
+     * @param value value to apply or decode
+     */
     static void remember(Locale value) {
         try {
             SETTINGS.rememberLanguage(value);

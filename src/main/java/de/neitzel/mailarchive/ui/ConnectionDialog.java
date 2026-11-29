@@ -13,15 +13,32 @@ import javafx.stage.Window;
 import java.net.URI;
 import java.util.*;
 
+/** Collects connection details and returns the selected credentials when the dialog is accepted. */
 final class ConnectionDialog {
+    /** Localized strings used by the connection dialog. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ConnectionDialog.class);
 
+    /**
+     * Accepted connection profile, authentication secret and credential-storage choice.
+     *
+     * @param profile server settings and synchronization scope for the account
+     * @param secret credential used to authenticate the connection
+     * @param remember whether the credential or selection should be persisted
+     */
     record Login(ArchiveDatabase.Profile profile, String secret, boolean remember) {
+        /** {@inheritDoc} */
         @Override
         public String toString() {
             return profile.protocol();
         }
 
+        /**
+         * Obtains the credential associated with the selected account profile.
+         *
+         * @param source input location, object or synchronization source
+         * @return credential used to authenticate the connection
+         * @throws Exception if the underlying operation cannot be completed
+         */
         String credential(ArchiveDatabase.Source source) throws Exception {
             if (!secret.isEmpty() && !remember) return secret;
             // Bind credentials to the actual service identity even for a copied catalog.
@@ -50,6 +67,13 @@ final class ConnectionDialog {
         }
     }
 
+    /**
+     * Collects credentials and confirmation for synchronization of a configured source.
+     *
+     * @param owner owner of the operation or view
+     * @param source input location, object or synchronization source
+     * @return accepted credentials and connection settings
+     */
     static Optional<Login> synchronize(Window owner, ArchiveDatabase.Source source) {
         var profile = source.profile();
         var dialog = new Dialog<Login>();
@@ -71,6 +95,13 @@ final class ConnectionDialog {
         return login;
     }
 
+    /**
+     * Opens the profile editor and returns an accepted login configuration.
+     *
+     * @param owner owner of the operation or view
+     * @param source input location, object or synchronization source
+     * @return accepted credentials and connection settings
+     */
     static Optional<Login> settings(Window owner, ArchiveDatabase.Source source) {
         var p = source == null ? null : source.profile();
         var dialog = new Dialog<Login>();

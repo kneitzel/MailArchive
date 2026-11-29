@@ -9,16 +9,38 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 
+/** Performs session discovery, JMAP method calls and raw blob downloads for mail synchronization. */
 class JmapClient implements AutoCloseable {
-    static final String CORE = "urn:ietf:params:jmap:core", MAIL = "urn:ietf:params:jmap:mail";
+    /** JMAP capability URI used for core. */
+    static final String CORE = "urn:ietf:params:jmap:core";
+    /** JMAP capability URI used for mail. */
+    static final String MAIL = "urn:ietf:params:jmap:mail";
+    /** JSON codec used for the persisted or exchanged archive data. */
     static final Gson JSON = new GsonBuilder().serializeNulls().create();
+    /** HTTP transport for session discovery, method requests and raw downloads. */
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    /** HTTP Authorization header assembled from the chosen connection profile. */
     private final String authorization;
-    private String api, download, account;
-    boolean personal, writable;
+    /** Method-call URL discovered from the JMAP session. */
+    private String api;
+    /** Blob download URL template from the current JMAP session. */
+    private String download;
+    /** Mail account identifier selected during JMAP session discovery. */
+    private String account;
+    /** Whether the selected JMAP account is marked personal. */
+    boolean personal;
+    /** Whether the selected JMAP account permits modifications. */
+    boolean writable;
+    /** Maximum object count requested in a single JMAP get call. */
     int batch = 100;
 
+    /**
+     * Initializes the JMAP client with the supplied profile.
+     *
+     * @param profile server settings and synchronization scope for the account
+     * @param secret credential used to authenticate the connection
+     */
     JmapClient(ArchiveDatabase.Profile profile, String secret) {
         authorization =
                 "Bearer".equals(profile.security())
@@ -30,6 +52,14 @@ class JmapClient implements AutoCloseable {
                                                         .getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Reads the JMAP session and chooses the account and endpoints used for mail access.
+     *
+     * @param profile server settings and synchronization scope for the account
+     * @return account whose archive or server bindings are being accessed
+     * @throws IOException if the message exchange or local file access fails
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
     String discover(ArchiveDatabase.Profile profile) throws IOException, InterruptedException {
         JsonObject session;
         try (var response = request(profile.endpoint(), null)) {
@@ -59,23 +89,53 @@ class JmapClient implements AutoCloseable {
         return account;
     }
 
+    /**
+     * Reads a named JSON string from a JMAP response.
+     *
+     * @param o JSON response object containing the requested property
+     * @param key name of the response property to read
+     * @return a named JSON string from a JMAP response
+     */
     static String str(JsonObject o, String key) {
         return o.get(key).getAsString();
     }
 
+    /**
+     * Collects the object identifiers supplied by the JMAP response.
+     *
+     * @param o JSON response object containing the requested property
+     * @param key name of the response property to read
+     * @return the object identifiers supplied by the JMAP response
+     */
     static List<String> ids(JsonObject o, String key) {
         return o.getAsJsonArray(key).asList().stream().map(JsonElement::getAsString).toList();
     }
 
+    /** JMAP method-level error returned in a successful HTTP response. */
     static final class MethodError extends IOException {
+        /** Error type returned by the JMAP server. */
         final String type;
 
+        /**
+         * Initializes the method error for JMAP client with the supplied type.
+         *
+         * @param type error type returned by the JMAP server
+         */
         MethodError(String type) {
             super("JMAP-Anfrage fehlgeschlagen · " + type);
             this.type = type;
         }
     }
 
+    /**
+     * Submits a JMAP method call and returns its matching response arguments.
+     *
+     * @param method JMAP method or protocol operation name
+     * @param args JMAP method arguments
+     * @return JSON response or configuration object
+     * @throws IOException if the message exchange or local file access fails
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
     JsonObject call(String method, Map<String, ?> args) throws IOException, InterruptedException {
         var data = JSON.toJsonTree(args).getAsJsonObject();
         data.addProperty("accountId", account);
@@ -103,6 +163,14 @@ class JmapClient implements AutoCloseable {
         }
     }
 
+    /**
+     * Downloads the raw message bytes from the session's blob endpoint.
+     *
+     * @param blob server identifier or data for the message payload
+     * @return the input stream produced by this operation
+     * @throws IOException if the message exchange or local file access fails
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
     InputStream blob(String blob) throws IOException, InterruptedException {
         return request(
                 download.replace("{accountId}", encode(account))
@@ -112,10 +180,25 @@ class JmapClient implements AutoCloseable {
                 null);
     }
 
+    /**
+     * Escapes a value for use in a JMAP download URL.
+     *
+     * @param s statement or text being processed
+     * @return the resulting text
+     */
     private static String encode(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
+    /**
+     * Builds the HTTP request used for the authenticated JMAP exchange.
+     *
+     * @param url endpoint or resource address
+     * @param content prepared document data or JavaFX content to display
+     * @return the HTTP request used for the authenticated JMAP exchange
+     * @throws IOException if the message exchange or local file access fails
+     * @throws InterruptedException if the waiting thread is interrupted
+     */
     private InputStream request(String url, String content)
             throws IOException, InterruptedException {
         var uri = URI.create(url);
@@ -138,6 +221,7 @@ class JmapClient implements AutoCloseable {
         return res.body();
     }
 
+    /** {@inheritDoc} */
     @Override
     public void close() {
         http.close();

@@ -7,9 +7,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
+/** Exercises recent databases behavior using isolated fixtures. */
 class RecentDatabasesTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 
+    /**
+     * Verifies that the recent databases remembers successful opens across sessions and deduplicates aliases.
+     *
+     * @throws IOException if the fixture cannot read or write its test data
+     */
     @Test void remembersSuccessfulOpensAcrossSessionsAndDeduplicatesAliases() throws IOException {
         var config = temp.resolve("settings/config.json");
         var history = new RecentDatabases(config);
@@ -25,6 +32,11 @@ class RecentDatabasesTest {
         assertFalse(Files.isRegularFile(new RecentDatabases(config).paths().getFirst()));
     }
 
+    /**
+     * Verifies that the recent databases leaves invalid settings intact.
+     *
+     * @throws IOException if the fixture cannot read or write its test data
+     */
     @Test void leavesInvalidSettingsIntact() throws IOException {
         var config = Files.writeString(temp.resolve("config.json"), "{broken");
         var history = new RecentDatabases(config);

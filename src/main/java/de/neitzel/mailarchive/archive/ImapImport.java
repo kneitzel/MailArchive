@@ -31,48 +31,106 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.function.Consumer;
 
+/** Fetches selected IMAP mailboxes and applies retention only after the corresponding local copy has been verified. */
 public final class ImapImport {
+    /** Batch size used by IMAP import. */
     private static final int BATCH_SIZE = 250;
+    /** Time limit for the connect phase. */
     private static final int CONNECT_TIMEOUT = 15_000;
+    /** Time limit for the read phase. */
     private static final int READ_TIMEOUT = 30_000;
 
+    /** Time source used for retention and progress decisions. */
     private final Clock clock;
 
+    /** Initializes the IMAP import. */
     public ImapImport() {
         this(Clock.systemUTC());
     }
 
+    /**
+     * Initializes the IMAP import with the supplied clock.
+     *
+     * @param clock time source used for retention and progress decisions
+     */
     ImapImport(Clock clock) {
         this.clock = clock;
     }
 
+    /** Transport security mode required before sending IMAP credentials. */
     public enum Security {
-        TLS("TLS (IMAPS)", 993), STARTTLS("STARTTLS", 143);
+        /** Tls option in the security selection. */
+        TLS("TLS (IMAPS)", 993),
+        /** Starttls option in the security selection. */
+        STARTTLS("STARTTLS", 143);
 
+        /** Human-readable label presented in the interface. */
         private final String label;
+        /** Port chosen when an IMAP profile supplies no explicit port. */
         private final int defaultPort;
 
+        /**
+         * Initializes the security for IMAP import with the supplied label.
+         *
+         * @param label human-readable label presented in the interface
+         * @param defaultPort default port
+         */
         Security(String label, int defaultPort) {
             this.label = label;
             this.defaultPort = defaultPort;
         }
 
+        /**
+         * Selects the standard IMAP port for the configured transport security mode.
+         *
+         * @return default port
+         */
         public int defaultPort() {
             return defaultPort;
         }
 
+        /** {@inheritDoc} */
         @Override
         public String toString() {
             return label;
         }
     }
 
+    /**
+     * IMAP connection, mailbox selection and retention settings for a fetch run.
+     *
+     * @param host IMAP server hostname
+     * @param port TCP port of the mail server
+     * @param security transport security mode required by the connection
+     * @param user login name for the server connection
+     * @param folders folder names or records in the current scope
+     * @param retentionDays retention interval in days
+     */
     public record Settings(String host, int port, Security security, String user, List<String> folders,
                            int retentionDays) {
+        /**
+         * Initializes the settings for IMAP import with the supplied host.
+         *
+         * @param host IMAP server hostname
+         * @param port TCP port of the mail server
+         * @param security transport security mode required by the connection
+         * @param user login name for the server connection
+         * @param folders folder names or records in the current scope
+         */
         public Settings(String host, int port, Security security, String user, List<String> folders) {
             this(host, port, security, user, folders, 0);
         }
 
+        /**
+         * Captures the settings state with a defensive copy of the supplied collection.
+         *
+         * @param host IMAP server hostname
+         * @param port TCP port of the mail server
+         * @param security transport security mode required by the connection
+         * @param user login name for the server connection
+         * @param folders folder names or records in the current scope
+         * @param retentionDays retention interval in days
+         */
         public Settings {
             Objects.requireNonNull(security);
             host = host.strip().toLowerCase(Locale.ROOT);
@@ -95,24 +153,76 @@ public final class ImapImport {
             folders = List.copyOf(folders);
         }
 
+        /**
+         * Derives the account identifier from the selected connection settings.
+         *
+         * @return stable lookup key used by the archive
+         */
         String accountKey() {
             return String.join("\0", security.name(), host, Integer.toString(port), user);
         }
     }
 
+    /**
+     * Per-mailbox counters reported while receiving and reusing message files.
+     *
+     * @param mailbox remote mailbox name or identifier
+     * @param saved previously saved state or number of archived messages
+     * @param reused count of previously verified archive copies reused
+     */
     public record Progress(String mailbox, int saved, int reused) {}
 
+    /**
+     * Synchronization counts, scan outcome and any failures reported by fetch or retention.
+     *
+     * @param saved previously saved state or number of archived messages
+     * @param reused count of previously verified archive copies reused
+     * @param scan result or context of the local scan
+     * @param fetchError fetch error
+     * @param deleted number or inventory of removed entries
+     * @param protectedMessages protected messages
+     * @param retentionError retention error
+     */
     public record Result(int saved, int reused, ArchiveIndex.ScanResult scan, Exception fetchError,
                          int deleted, int protectedMessages, Exception retentionError) {}
 
+    /**
+     * Mailbox and verified message bindings selected for a retention check.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param keys identifiers included in the current set
+     */
     private record Expiry(IMAPFolder folder, List<ImapArchive.Key> keys) {}
 
+    /**
+     * Connects to the IMAP server, archives eligible messages and reports the synchronization outcome.
+     *
+     * @param index search index for the active mail archive
+     * @param settings configuration values used for the operation
+     * @param password credential supplied for this connection
+     * @param progress recipient of progress updates or saved reading position
+     * @return counts and state produced by the completed operation
+     * @throws IOException if the message exchange or local file access fails
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     public Result run(ArchiveIndex index, Settings settings, String password, Consumer<Progress> progress)
             throws IOException, SQLException {
         return run(index, settings, password, Session.getInstance(properties(settings.security())), progress);
     }
 
     // Injecting the Jakarta Mail session lets the integration test use a loopback protocol fixture.
+    /**
+     * Connects to the IMAP server, archives eligible messages and reports the synchronization outcome.
+     *
+     * @param index search index for the active mail archive
+     * @param settings configuration values used for the operation
+     * @param password credential supplied for this connection
+     * @param session current archive or preview session
+     * @param progress recipient of progress updates or saved reading position
+     * @return counts and state produced by the completed operation
+     * @throws IOException if the message exchange or local file access fails
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     Result run(ArchiveIndex index, Settings settings, String password, Session session, Consumer<Progress> progress)
             throws IOException, SQLException {
         var counts = new Counts();
@@ -188,6 +298,12 @@ public final class ImapImport {
         }
     }
 
+    /**
+     * Builds the Jakarta Mail connection properties for the selected security profile.
+     *
+     * @param security transport security mode required by the connection
+     * @return properties
+     */
     static Properties properties(Security security) {
         var properties = new Properties();
         properties.setProperty("mail.imap.ssl.enable", Boolean.toString(security == Security.TLS));
@@ -204,6 +320,20 @@ public final class ImapImport {
         return properties;
     }
 
+    /**
+     * Enumerates selected mailboxes and accumulates archive and retention results.
+     *
+     * @param store connected IMAP store or local synchronization store
+     * @param settings configuration values used for the operation
+     * @param destination target location for the file or operation
+     * @param counts accumulated synchronization or scan counters
+     * @param progress recipient of progress updates or saved reading position
+     * @param cutoff oldest timestamp exempt from retention
+     * @return expired
+     * @throws MessagingException if the mail message or server response cannot be processed
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static List<Expiry> fetch(Store store, Settings settings, ImapArchive destination, Counts counts,
                                       Consumer<Progress> progress, Instant cutoff)
             throws MessagingException, SQLException, IOException {
@@ -254,18 +384,46 @@ public final class ImapImport {
         return expired;
     }
 
+    /**
+     * Tests whether the mailbox is in the configured folder scope.
+     *
+     * @param mailbox remote mailbox name or identifier
+     * @param base inherited starting policy
+     * @param separator delimiter between remote mailbox hierarchy components
+     * @return true when the mailbox belongs to the configured scope
+     */
     private static boolean inFolder(String mailbox, String base, char separator) {
         String name = canonicalMailbox(mailbox, separator);
         String root = canonicalMailbox(base, separator);
         return name.equals(root) || (separator != '\0' && name.startsWith(root + separator));
     }
 
+    /**
+     * Normalizes the server's special INBOX spelling for comparisons.
+     *
+     * @param name name used to register, select or present the item
+     * @param separator delimiter between remote mailbox hierarchy components
+     * @return the resulting text
+     */
     private static String canonicalMailbox(String name, char separator) {
         int firstEnd = separator == '\0' ? -1 : name.indexOf(separator);
         String first = firstEnd < 0 ? name : name.substring(0, firstEnd);
         return first.equalsIgnoreCase("INBOX") ? "INBOX" + name.substring(first.length()) : name;
     }
 
+    /**
+     * Processes message UIDs within one mailbox and its current UIDVALIDITY.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param destination target location for the file or operation
+     * @param counts accumulated synchronization or scan counters
+     * @param progress recipient of progress updates or saved reading position
+     * @param cutoff oldest timestamp exempt from retention
+     * @return expired
+     * @throws MessagingException if the mail message or server response cannot be processed
+     * @throws IOException if the message exchange or local file access fails
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static List<ImapArchive.Key> fetchFolder(IMAPFolder folder, ImapArchive destination, Counts counts,
                                                      Consumer<Progress> progress, Instant cutoff)
             throws MessagingException, IOException, SQLException {
@@ -354,11 +512,33 @@ public final class ImapImport {
         return expired;
     }
 
+    /**
+     * Checks whether the message predates the configured retention cutoff.
+     *
+     * @param message message being processed or text displayed to the user
+     * @param cutoff oldest timestamp exempt from retention
+     * @return true when the message predates the retention cutoff
+     * @throws MessagingException if the mail message or server response cannot be processed
+     */
     private static boolean expired(Message message, Instant cutoff) throws MessagingException {
         var date = message.getReceivedDate();
         return date != null && !date.toInstant().isAfter(cutoff);
     }
 
+    /**
+     * Revalidates archived candidates before requesting UID-scoped server deletion.
+     *
+     * @param store connected IMAP store or local synchronization store
+     * @param candidates entries awaiting eligibility or identity checks
+     * @param cutoff oldest timestamp exempt from retention
+     * @param destination target location for the file or operation
+     * @param counts accumulated synchronization or scan counters
+     * @param progress recipient of progress updates or saved reading position
+     * @param wholeAccount whether the inventory covers the entire remote account
+     * @throws MessagingException if the mail message or server response cannot be processed
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static void expire(
             IMAPStore store,
             List<Expiry> candidates,
@@ -417,6 +597,17 @@ public final class ImapImport {
         }
     }
 
+    /**
+     * Checks that the retained file still matches the message selected for expunge.
+     *
+     * @param message message being processed or text displayed to the user
+     * @param key lookup key within the current collection or archive
+     * @param destination target location for the file or operation
+     * @return true if the observed contents still match the stored reference
+     * @throws IOException if the message exchange or local file access fails
+     * @throws MessagingException if the mail message or server response cannot be processed
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private static boolean verifyBeforeDelete(IMAPMessage message, ImapArchive.Key key, ImapArchive destination)
             throws IOException, MessagingException, SQLException {
         long size = message.getSizeLong();
@@ -431,6 +622,16 @@ public final class ImapImport {
         return serverBytes.bytes() == size && destination.verifies(key, serverBytes);
     }
 
+    /**
+     * Expunges the target UID using the server's scoped IMAP operation.
+     *
+     * @param folder folder within the current archive or mailbox scope
+     * @param message message being processed or text displayed to the user
+     * @param uid IMAP UID within its mailbox and UIDVALIDITY
+     * @param alreadyDeleted already deleted
+     * @throws MessagingException if the mail message or server response cannot be processed
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static void expungeUid(IMAPFolder folder, IMAPMessage message, long uid, boolean alreadyDeleted)
             throws MessagingException, IOException {
         ImapArchive.checkInterrupted();
@@ -476,10 +677,15 @@ public final class ImapImport {
                 });
     }
 
+    /** Counters accumulated while fetching, verifying and expiring IMAP messages. */
     private static final class Counts {
+        /** Count of messages persisted during synchronization. */
         private int saved;
+        /** Count of messages satisfied by an already verified archive copy. */
         private int reused;
+        /** Number of remote messages removed by the retention pass. */
         private int deleted;
+        /** Count of retention candidates preserved by verification or permission checks. */
         private int protectedMessages;
     }
 }

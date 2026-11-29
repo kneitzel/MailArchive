@@ -12,12 +12,22 @@ import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
 
+/** Exercises JMAP import behavior using isolated fixtures. */
 class JmapImportTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
+    /** Raw mail used by JMAP import fixture. */
     static final byte[] RAW_MAIL =
             "Subject: Rechnung\r\n\r\nSuchwort\r\n"
                     .getBytes(java.nio.charset.StandardCharsets.UTF_8);
 
+    /**
+     * Builds the synchronization profile used by the JMAP fixture.
+     *
+     * @param days retention interval in days
+     * @param folders folder names or records in the current scope
+     * @return the synchronization profile used by the JMAP fixture
+     */
     static ArchiveDatabase.Profile profile(int days, List<String> folders) {
         return new ArchiveDatabase.Profile(
                 "JMAP",
@@ -30,29 +40,45 @@ class JmapImportTest {
                 days);
     }
 
+    /** Isolated test setup for exercising JMAP import fixture. */
     private static class Fixture extends JmapClient {
+        /** Mailbox inventory keyed by server identifier. */
         List<String> boxes = List.of("a", "b");
-        boolean destroyed, reject, lostState;
+        /** Whether destroyed applies to the current JMAP import fixture. */
+        boolean destroyed;
+        /** Whether reject applies to the current JMAP import fixture. */
+        boolean reject;
+        /** Whether lost state applies to the current JMAP import fixture. */
+        boolean lostState;
+        /** Message date used for ordering or retention. */
         String date = "2000-01-01T00:00:00Z";
-        int downloads, destroys;
+        /** Number of raw payloads requested from the fixture. */
+        int downloads;
+        /** Number of destroy requests observed by the simulated JMAP server. */
+        int destroys;
+        /** State captured for subsequent processing. */
         String state = "s1";
 
+        /** Initializes the fixture for JMAP import fixture. */
         Fixture() {
             super(profile(0, List.of()), "secret");
             personal = writable = true;
         }
 
+        /** {@inheritDoc} */
         @Override
         String discover(ArchiveDatabase.Profile p) {
             return "personal";
         }
 
+        /** {@inheritDoc} */
         @Override
         InputStream blob(String blob) {
             downloads++;
             return new ByteArrayInputStream(RAW_MAIL);
         }
 
+        /** {@inheritDoc} */
         @Override
         JsonObject call(String method, Map<String, ?> args) throws IOException {
             Object result =
@@ -110,6 +136,11 @@ class JmapImportTest {
             return JSON.toJsonTree(result).getAsJsonObject();
         }
 
+        /**
+         * Creates a JMAP Email object with the requested mailbox memberships.
+         *
+         * @return a JMAP Email object with the requested mailbox memberships
+         */
         private Map<String, Object> email() {
             var ids = new HashMap<String, Boolean>();
             boxes.forEach(b -> ids.put(b, true));
@@ -126,6 +157,13 @@ class JmapImportTest {
                     date);
         }
 
+        /**
+         * Creates a JMAP Mailbox object for the simulated hierarchy.
+         *
+         * @param id identifier used to look up the corresponding record
+         * @param name name used to register, select or present the item
+         * @return a JMAP Mailbox object for the simulated hierarchy
+         */
         private JsonObject box(String id, String name) {
             var result =
                     JSON.toJsonTree(
@@ -142,6 +180,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that mirrors memberships and protects retention until verified.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void mirrorsMembershipsAndProtectsRetentionUntilVerified() throws Exception {
         var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);
@@ -199,6 +242,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that respects partial scope and retains all local files after external delete.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void respectsPartialScopeAndRetainsAllLocalFilesAfterExternalDelete() throws Exception {
         var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);
@@ -222,6 +270,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that retention starts at the exact received at cutoff.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void retentionStartsAtTheExactReceivedAtCutoff() throws Exception {
         var db = ArchiveDatabase.open(temp.resolve("retention.sqlite"), true);
@@ -240,6 +293,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that the JMAP import reopens backup at new root and retains identity and server status.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void reopensBackupAtNewRootAndRetainsIdentityAndServerStatus() throws Exception {
         var database = ArchiveDatabase.open(temp.resolve("original.sqlite"), true);
@@ -273,6 +331,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that resumes after lost delete response and processes all changes pages.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void resumesAfterLostDeleteResponseAndProcessesAllChangesPages() throws Exception {
         var database = ArchiveDatabase.open(temp.resolve("local.sqlite"), true);
@@ -324,6 +387,11 @@ class JmapImportTest {
         }
     }
 
+    /**
+     * Verifies that isolates equal paths and scans across accounts.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void isolatesEqualPathsAndScansAcrossAccounts() throws Exception {
         var database = ArchiveDatabase.open(temp.resolve("archive.sqlite"), true);

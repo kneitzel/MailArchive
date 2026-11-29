@@ -15,7 +15,9 @@ import java.io.IOException;
 
 /** Registers the optional RFC 8474 EMAILID response with the Angus FETCH parser. */
 final class ObjectIdStore extends IMAPStore {
+    /** Profile used by object identifier store. */
     static final FetchProfile.Item PROFILE = new FetchProfile.Item("EMAILID") {};
+    /** Email identifier used by object identifier store. */
     static final FetchItem EMAIL_ID =
             new FetchItem("EMAILID", PROFILE) {
                 @Override
@@ -29,10 +31,16 @@ final class ObjectIdStore extends IMAPStore {
                 }
             };
 
+    /**
+     * Initializes the object identifier store with the supplied session.
+     *
+     * @param session current archive or preview session
+     */
     ObjectIdStore(Session session) {
         super(session, new URLName("imap", null, -1, null, null, null));
     }
 
+    /** {@inheritDoc} */
     @Override
     protected IMAPProtocol newIMAPProtocol(String host, int port)
             throws IOException, ProtocolException {

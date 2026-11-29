@@ -17,18 +17,36 @@ import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Priority;
 import javafx.stage.Window;
 
+/** Edits connection, mailbox and retention options for an IMAP import. */
 final class ImapDialog {
+    /** Localized strings used by the IMAP dialog. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ImapDialog.class);
 
+    /** Restricts construction to the static operations on this type. */
     private ImapDialog() {}
 
+    /**
+     * Accepted IMAP settings and transient password supplied by the user.
+     *
+     * @param settings configuration values used for the operation
+     * @param password credential supplied for this connection
+     */
     record Login(Settings settings, String password) {
+        /** {@inheritDoc} */
         @Override
         public String toString() {
             return "IMAP login";
         }
     }
 
+    /**
+     * Shows the IMAP account editor and returns the accepted settings and password.
+     *
+     * @param owner owner of the operation or view
+     * @param previous previously recorded state or navigation action
+     * @param settingsOnly whether to collect settings without synchronizing
+     * @return matching entry when present
+     */
     static java.util.Optional<Login> show(Window owner, Settings previous, boolean settingsOnly) {
         var dialog = new Dialog<Login>();
         dialog.initOwner(owner);
@@ -125,6 +143,14 @@ final class ImapDialog {
         return result;
     }
 
+    /**
+     * Adds a labeled input to the connection settings grid.
+     *
+     * @param grid DataGrid whose presentation or selection is accessed
+     * @param row row selected for display or persistence
+     * @param text text to parse, index or display
+     * @param field name or control for the value being accessed
+     */
     private static void add(GridPane grid, int row, String text, javafx.scene.control.Control field) {
         var label = new Label(text);
         label.setLabelFor(field);

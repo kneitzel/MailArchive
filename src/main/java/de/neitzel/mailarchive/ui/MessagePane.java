@@ -20,29 +20,54 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.FormatStyle;
 import java.util.function.Consumer;
 
+/** Displays message headers, message body and selectable attachments. */
 final class MessagePane extends BorderPane {
+    /** Localized strings used by the message pane. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(MessagePane.class);
 
+    /** Formatter for date time in the archive interface. */
     static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
             .withLocale(java.util.Locale.GERMAN).withZone(ZoneId.systemDefault());
 
+    /** Control used to display or edit browser in message pane. */
     private final WebView browser = new WebView();
+    /** Control used to display or edit plain in message pane. */
     private final TextArea plain = new TextArea();
+    /** Control used to display or edit attachments in message pane. */
     private final ListView<MessageReader.Attachment> attachments = new ListView<>();
+    /** Control used to display or edit modes in message pane. */
     private final TabPane modes = new TabPane();
+    /** Control used to display or edit subject in message pane. */
     private final Label subject = new Label();
+    /** Control used to display or edit from in message pane. */
     private final Label from = new Label();
+    /** Control used to display or edit to in message pane. */
     private final Label to = new Label();
+    /** Control used to display or edit cc in message pane. */
     private final Label cc = new Label();
+    /** Control used to display or edit date in message pane. */
     private final Label date = new Label();
+    /** Control used to display or edit notice in message pane. */
     private final Label notice = new Label();
+    /** Control used to display or edit empty in message pane. */
     private final Label empty = new Label();
+    /** Display area for message envelope fields. */
     private final VBox header;
+    /** Message or sample document body for presentation. */
     private final VBox body;
+    /** Tab containing the sanitized HTML alternative of the current message. */
     private final Tab htmlTab = new Tab("HTML", browser);
+    /** Tab presenting the plain-text alternative of the selected message. */
     private final Tab plainTab = new Tab("", plain);
+    /** Tab exposing the message's available attachments. */
     private final Tab attachmentsTab;
 
+    /**
+     * Initializes the message pane with the supplied save attachment.
+     *
+     * @param saveAttachment save attachment
+     * @param openAttachment open attachment
+     */
     MessagePane(Consumer<MessageReader.Attachment> saveAttachment,
                 Consumer<MessageReader.Attachment> openAttachment) {
         getStyleClass().add("preview-pane");
@@ -101,6 +126,11 @@ final class MessagePane extends BorderPane {
         clear(TEXTS.text("message.pick"));
     }
 
+    /**
+     * Releases the displayed message body and resets its attachments and headers.
+     *
+     * @param message message being processed or text displayed to the user
+     */
     void clear(String message) {
         if (getCenter() == body) {
             browser.getEngine().getLoadWorker().cancel();
@@ -114,6 +144,11 @@ final class MessagePane extends BorderPane {
         setCenter(empty);
     }
 
+    /**
+     * Presents the prepared headers, message body and attachment selection.
+     *
+     * @param preview prepared content for display before committing or opening
+     */
     void display(MessageReader.Preview preview) {
         var info = preview.headers();
         subject.setText(info.subject().isBlank() ? TEXTS.text("message.noSubject") : info.subject());
@@ -142,6 +177,13 @@ final class MessagePane extends BorderPane {
         setCenter(body);
     }
 
+    /**
+     * Builds the displayed value of the message header.
+     *
+     * @param field name or control for the value being accessed
+     * @param name name used to register, select or present the item
+     * @param value value to apply or decode
+     */
     private static void headerValue(Label field, String name, String value) {
         field.setText(name + ": " + value);
         field.setVisible(!value.isBlank());

@@ -31,13 +31,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
+/** Stores raw IMAP messages and verifies local file identity before a server binding can be reused. */
 final class ImapArchive {
+    /** Archive session or root being accessed. */
     private final ArchiveFolder archive;
+    /** SQLite catalog or index backing the operation. */
     private final Connection database;
+    /** Account whose archive or server bindings are being accessed. */
     private final String account;
+    /** Local archive directory reserved for the remote account. */
     private final String accountDirectory;
+    /** Lookup of files by size maintained by IMAP archive. */
     private Map<Long, List<LocalFile>> filesBySize;
 
+    /**
+     * Initializes the IMAP archive with the supplied archive.
+     *
+     * @param archive archive session or root being accessed
+     * @param database SQLite catalog or index backing the operation
+     * @param account account whose archive or server bindings are being accessed
+     * @param accountLabel display name associated with the mail account
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     ImapArchive(ArchiveFolder archive, Connection database, String account, String accountLabel)
             throws SQLException {
         this.archive = archive;
@@ -56,17 +71,33 @@ final class ImapArchive {
         }
     }
 
+    /** SQLite catalog used to resolve archive identities. */
     private SyncStore catalog;
+    /** Lookup of identities maintained by IMAP archive. */
     private final Map<Key, String> identities = new HashMap<>();
+    /** Child directories included in the inventory. */
     private final Map<Key, String> directories = new HashMap<>();
 
+    /** Identifier of the currently configured synchronization source. */
     private ArchiveDatabase.Source activeSource;
 
+    /**
+     * Selects the catalog-backed synchronization store and source.
+     *
+     * @param catalog SQLite catalog used to resolve archive identities
+     * @param activeSource identifier of the currently configured synchronization source
+     */
     void catalog(SyncStore catalog, ArchiveDatabase.Source activeSource) {
         this.catalog = catalog;
         this.activeSource = activeSource;
     }
 
+    /**
+     * Verifies that synchronization still targets the configured source before changing remote state.
+     *
+     * @throws IOException if the message exchange or local file access fails
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void checkActive() throws IOException, SQLException {
         if(catalog!=null) catalog.index.checkRootForRetention();
         if (catalog != null
@@ -76,6 +107,12 @@ final class ImapArchive {
             throw new IOException("Aktive IMAP-Verbindung wurde geändert.");
     }
 
+    /**
+     * Checks whether the last catalog observation recorded this mailbox binding as present.
+     *
+     * @param key lookup key within the current collection or archive
+     * @return true when the last catalog observation recorded this mailbox binding as present
+     */
     boolean previouslyPresent(Key key) {
         return catalog == null
                 || catalog.entries(identities.get(key)).stream()
@@ -84,14 +121,33 @@ final class ImapArchive {
                                         entry.present() == 1 && entry.box().equals(bindingId(key)));
     }
 
+    /**
+     * Reports whether message identity is backed by the multi-account catalog.
+     *
+     * @return true when using the multi-account catalog
+     */
     boolean catalogMode() {
         return catalog != null;
     }
 
+    /**
+     * Combines mailbox name, UIDVALIDITY and UID into a scoped IMAP binding identifier.
+     *
+     * @param key lookup key within the current collection or archive
+     * @return stable lookup key used by the archive
+     */
     private static String bindingId(Key key) {
         return key.validity() + ":" + key.uid() + ":" + key.mailbox();
     }
 
+    /**
+     * Associates the mailbox UID with its server object identity and local placement.
+     *
+     * @param key lookup key within the current collection or archive
+     * @param emailId stable server-assigned Email identifier
+     * @param separator delimiter between remote mailbox hierarchy components
+     * @throws IOException if the message exchange or local file access fails
+     */
     void identify(Key key, String emailId, char separator) throws IOException {
         identities.put(key, emailId == null ? "uid:" + bindingId(key) : "email:" + emailId);
         var segments =
@@ -102,33 +158,78 @@ final class ImapArchive {
         directories.put(key, catalog.directory(segments));
     }
 
+    /**
+     * Finishes reconciling the observed memberships against the earlier archive inventory.
+     *
+     * @param wholeAccount whether the inventory covers the entire remote account
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     void complete(boolean wholeAccount) throws SQLException, IOException {
         if (catalog != null)
             catalog.finish(wholeAccount, wholeAccount || scannedEntirePreviousScope());
     }
 
     // A restricted folder set cannot prove the disappearance of old out-of-scope bindings.
+    /** Remote mailboxes covered by the current scan. */
     private final java.util.Set<String> scannedMailboxes = new java.util.HashSet<>();
 
+    /**
+     * Remembers that the selected mailbox was included in this inventory.
+     *
+     * @param mailbox remote mailbox name or identifier
+     */
     void scanned(String mailbox) {
         scannedMailboxes.add(mailbox);
     }
 
+    /**
+     * Checks that every previously present binding belongs to a mailbox covered by this scan.
+     *
+     * @return true when the scan covered every previously present mailbox
+     */
     private boolean scannedEntirePreviousScope() {
         return catalog.knownEntries().stream()
                 .filter(e -> e.present() == 1)
                 .allMatch(e -> scannedMailboxes.contains(e.box().split(":", 3)[2]));
     }
 
+    /**
+     * Records the disappearance of a UID using the completeness of the mailbox inventory.
+     *
+     * @param key lookup key within the current collection or archive
+     * @param wholeAccount whether the inventory covers the entire remote account
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     void removed(Key key, boolean wholeAccount) throws SQLException {
         if (catalog != null)
             catalog.removedBinding(identities.get(key), bindingId(key), wholeAccount);
     }
 
+    /**
+     * Remote message identity scoped to a mailbox, its UIDVALIDITY and a UID.
+     *
+     * @param mailbox remote mailbox name or identifier
+     * @param validity UIDVALIDITY of the remote mailbox
+     * @param uid IMAP UID within its mailbox and UIDVALIDITY
+     */
     record Key(String mailbox, long validity, long uid) {}
 
+    /**
+     * Archived message path and the observed stamp used when matching local copies.
+     *
+     * @param path location of the file or archive entry
+     * @param stamp file size and modification time used for change detection
+     */
     private record LocalFile(String path, ArchiveFolder.Stamp stamp) {}
 
+    /**
+     * Acquires exclusive import access or reports a conflicting importer.
+     *
+     * @param channel open file channel used to acquire the operation lock
+     * @return lock
+     * @throws IOException if the message exchange or local file access fails
+     */
     static FileLock lock(FileChannel channel) throws IOException {
         try {
             FileLock lock = channel.tryLock();
@@ -141,11 +242,25 @@ final class ImapArchive {
         throw new IOException("Für dieses Archiv läuft bereits ein IMAP-Abruf.");
     }
 
+    /**
+     * Checks whether the specified server binding already has a reusable archive copy.
+     *
+     * @param key lookup key within the current collection or archive
+     * @return true when the specified server binding already has a reusable archive copy
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     boolean contains(Key key) throws SQLException {
         if (catalog != null) return catalog.reuse(identities.get(key),bindingId(key),directories.get(key));
         return binding(key) != null;
     }
 
+    /**
+     * Looks up the path and stamp stored for this IMAP UID.
+     *
+     * @param key lookup key within the current collection or archive
+     * @return the local file produced by this operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private LocalFile binding(Key key) throws SQLException {
         try (var sql =
                 database.prepareStatement(
@@ -173,14 +288,36 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Byte length and SHA-256 digest that identify an archived message payload.
+     *
+     * @param bytes raw message or resource bytes
+     * @param sha256 SHA-256 digest of the archived bytes
+     */
     record Fingerprint(long bytes, String sha256) {}
 
+    /**
+     * Computes the byte count and content digest used to verify the archived copy.
+     *
+     * @param input source text, stream or form data to consume
+     * @return byte length and SHA-256 digest
+     * @throws IOException if the message exchange or local file access fails
+     */
     static Fingerprint fingerprint(InputStream input) throws IOException {
         var digest = newDigest();
         long size = copy(new DigestInputStream(input, digest), OutputStream.nullOutputStream());
         return new Fingerprint(size, HexFormat.of().formatHex(digest.digest()));
     }
 
+    /**
+     * Compares the archived message against its recorded fingerprint.
+     *
+     * @param key lookup key within the current collection or archive
+     * @param expected expected state or content used for verification
+     * @return true if the observed contents still match the stored reference
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     boolean verifies(Key key, Fingerprint expected) throws SQLException, IOException {
         if (catalog != null) {
             for (var e : catalog.entries(identities.get(key))) {
@@ -213,6 +350,17 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Writes the received message to archive storage and records its verified identity.
+     *
+     * @param key lookup key within the current collection or archive
+     * @param separator delimiter between remote mailbox hierarchy components
+     * @param expectedSize expected size
+     * @param input source text, stream or form data to consume
+     * @return whether the operation applies in the current state
+     * @throws IOException if the message exchange or local file access fails
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     boolean receive(Key key, char separator, long expectedSize, InputStream input)
             throws IOException, SQLException {
         if (catalog != null) {
@@ -261,6 +409,13 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Records a verified local copy for the remote mailbox binding.
+     *
+     * @param key lookup key within the current collection or archive
+     * @param file file accessed by the operation
+     * @throws SQLException if the archive catalog cannot execute the database operation
+     */
     private void bind(Key key, LocalFile file) throws SQLException {
         try (var sql =
                 database.prepareStatement(
@@ -281,6 +436,14 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Finds an existing archive file of matching size and digest.
+     *
+     * @param size byte size used for file verification
+     * @param hash stored content digest
+     * @return file accessed by the operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     private LocalFile match(long size, String hash) throws IOException {
         if (filesBySize == null) {
             filesBySize = readLocalFiles();
@@ -294,6 +457,15 @@ final class ImapArchive {
         return null;
     }
 
+    /**
+     * Resolves the archived path and verifies its current bytes against the expected copy.
+     *
+     * @param path location of the file or archive entry
+     * @param size byte size used for file verification
+     * @param expected expected state or content used for verification
+     * @return the local file produced by this operation
+     * @throws IOException if the message exchange or local file access fails
+     */
     private LocalFile verified(String path, long size, String expected) throws IOException {
         final Path file;
         try {
@@ -317,6 +489,12 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Reads the stored paths and file stamps used to locate already archived messages.
+     *
+     * @return files affected by the current selection or scan
+     * @throws IOException if the message exchange or local file access fails
+     */
     private Map<Long, List<LocalFile>> readLocalFiles() throws IOException {
         var files = new HashMap<Long, List<LocalFile>>();
         Files.walkFileTree(archive.root(), new SimpleFileVisitor<>() {
@@ -339,6 +517,14 @@ final class ImapArchive {
         return files;
     }
 
+    /**
+     * Resolves the local destination directory for the selected remote mailbox.
+     *
+     * @param mailbox remote mailbox name or identifier
+     * @param separator delimiter between remote mailbox hierarchy components
+     * @return containing folder or owning view
+     * @throws IOException if the message exchange or local file access fails
+     */
     private Path mailboxDirectory(String mailbox, char separator) throws IOException {
         Path parent = directory(directory(archive.root(), "IMAP"), accountDirectory);
         String[] segments = separator == '\0' ? new String[] {mailbox}
@@ -350,6 +536,14 @@ final class ImapArchive {
         return parent;
     }
 
+    /**
+     * Creates or validates a child directory before storing remote mail.
+     *
+     * @param parent containing folder or owning view
+     * @param name name used to register, select or present the item
+     * @return location of the file or archive entry
+     * @throws IOException if the message exchange or local file access fails
+     */
     static Path directory(Path parent, String name) throws IOException {
         Path path = parent.resolve(name);
         try {
@@ -366,6 +560,13 @@ final class ImapArchive {
         return path;
     }
 
+    /**
+     * Finds a collision-free filename while preserving the originally requested extension.
+     *
+     * @param directory filesystem directory on which the operation acts
+     * @param hash stored content digest
+     * @return location of the file or archive entry
+     */
     private static Path availableName(Path directory, String hash) {
         Path path = directory.resolve(hash + ".eml");
         for (int suffix = 2; Files.exists(path, LinkOption.NOFOLLOW_LINKS); suffix++) {
@@ -374,15 +575,32 @@ final class ImapArchive {
         return path;
     }
 
+    /**
+     * Converts a server-provided name into a safe local filename component.
+     *
+     * @param input source text, stream or form data to consume
+     * @return a server-provided name into a safe local filename component
+     */
     static String name(String input) {
         String safe = input.replaceAll("[^a-zA-Z0-9@._-]+", "_").replaceAll("^[.]+", "");
         return safe.isEmpty() ? "Ordner" : safe.substring(0, Math.min(safe.length(), 48));
     }
 
+    /**
+     * Hashes the supplied bytes using SHA-256.
+     *
+     * @param input source text, stream or form data to consume
+     * @return encoded content digest
+     */
     static String sha256(byte[] input) {
         return HexFormat.of().formatHex(newDigest().digest(input));
     }
 
+    /**
+     * Creates the SHA-256 digest used by the archive fingerprint format.
+     *
+     * @return the SHA-256 digest used by the archive fingerprint format
+     */
     private static MessageDigest newDigest() {
         try {
             return MessageDigest.getInstance("SHA-256");
@@ -391,6 +609,14 @@ final class ImapArchive {
         }
     }
 
+    /**
+     * Copies a message stream while tracking its byte count and digest.
+     *
+     * @param input source text, stream or form data to consume
+     * @param output destination stream or file
+     * @return byte size used for file verification
+     * @throws IOException if the message exchange or local file access fails
+     */
     private static long copy(InputStream input, OutputStream output) throws IOException {
         byte[] buffer = new byte[64 * 1024];
         long size = 0;
@@ -402,6 +628,11 @@ final class ImapArchive {
         return size;
     }
 
+    /**
+     * Aborts an operation when its worker has been interrupted.
+     *
+     * @throws InterruptedIOException if interrupted io prevents the operation from completing
+     */
     static void checkInterrupted() throws InterruptedIOException {
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedIOException("IMAP-Abruf abgebrochen.");

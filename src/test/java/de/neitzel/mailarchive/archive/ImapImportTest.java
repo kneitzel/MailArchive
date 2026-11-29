@@ -31,10 +31,17 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
+/** Exercises IMAP import behavior using isolated fixtures. */
 class ImapImportTest {
+    /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;
 
+    /**
+     * Verifies that the IMAP import fetches raw bytes and indexes immediately without refetch or remote writes.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void fetchesRawBytesAndIndexesImmediatelyWithoutRefetchOrRemoteWrites() throws Exception {
         byte[] existing = mail("Altbestand", "Schon abgelegt.", 0);
@@ -95,6 +102,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that failed fetch leaves no partial EML and indexes earlier downloads.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void failedFetchLeavesNoPartialEmlAndIndexesEarlierDownloads() throws Exception {
         byte[] first = mail("Schon fertig", "Pünktlich", 0);
@@ -122,6 +134,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that the IMAP import requires start tls before sending credentials.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void requiresStartTlsBeforeSendingCredentials() throws Exception {
         Path root = Files.createDirectory(temporary.resolve("eml"));
@@ -137,6 +154,11 @@ class ImapImportTest {
         assertEquals("true", imaps.getProperty("mail.imap.ssl.checkserveridentity"));
     }
 
+    /**
+     * Verifies that the IMAP import retains until previously archived and expunges only proven expired UID.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void retainsUntilPreviouslyArchivedAndExpungesOnlyProvenExpiredUid() throws Exception {
         byte[] old = mail("Frist genau erreicht", "Archiviert", 1);
@@ -185,6 +207,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that the IMAP import refuses deletion when archive bytes differ even with original size and mtime.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void refusesDeletionWhenArchiveBytesDifferEvenWithOriginalSizeAndMtime() throws Exception {
         byte[] original = mail("Beschädigte Kopie", "Alt", 0);
@@ -216,6 +243,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that the IMAP import refuses broad expunge and rechecks UID validity when opening for deletion.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void refusesBroadExpungeAndRechecksUidValidityWhenOpeningForDeletion() throws Exception {
         byte[] original = mail("Alte UID", "Abgelegt", 0);
@@ -241,6 +273,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that the IMAP import skips deletion after download failure and rolls back its flag after rejected expunge.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void skipsDeletionAfterDownloadFailureAndRollsBackItsFlagAfterRejectedExpunge() throws Exception {
         byte[] original = mail("Alte Mail", "Fertig", 0);
@@ -270,6 +307,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that the IMAP import refuses deletion when verification download is incomplete.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void refusesDeletionWhenVerificationDownloadIsIncomplete() throws Exception {
         var index = open(Files.createDirectory(temporary.resolve("eml")));
@@ -292,6 +334,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that selected database tracks IMAP presence and keeps original after expiry.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void selectedDatabaseTracksImapPresenceAndKeepsOriginalAfterExpiry() throws Exception {
         var db=ArchiveDatabase.open(temporary.resolve("archive.sqlite"),true);
@@ -333,6 +380,11 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Verifies that follows confirmed IMAP move with object identifier and keeps last copy after server removal.
+     *
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     @Test
     void followsConfirmedImapMoveWithObjectIdAndKeepsLastCopyAfterServerRemoval() throws Exception {
         var db = ArchiveDatabase.open(temporary.resolve("accounts.sqlite"), true);
@@ -378,6 +430,14 @@ class ImapImportTest {
         }
     }
 
+    /**
+     * Runs retention against the simulated IMAP server and archived test messages.
+     *
+     * @param index search index for the active mail archive
+     * @param server server connection or local protocol fixture
+     * @return counts and state produced by the completed operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static ImapImport.Result retain(ArchiveIndex index, ImapFixture server) throws Exception {
         var config = settings(server);
         var options = new ImapImport.Settings(config.host(), config.port(), config.security(), config.user(),
@@ -387,21 +447,48 @@ class ImapImportTest {
                 .run(index, options, "fixture", cleartextFixtureSession(), ignored -> {});
     }
 
+    /**
+     * Opens the test mail root with an isolated index.
+     *
+     * @param root root directory or model that bounds this operation
+     * @return the test mail root with an isolated index
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private ArchiveIndex open(Path root) throws Exception {
         return ArchiveIndex.open(
                 ArchiveFolder.open(root), temporary.resolve("cache"), new MessageReader());
     }
 
+    /**
+     * Creates an IMAP profile pointing at the fixture server.
+     *
+     * @param server server connection or local protocol fixture
+     * @return an IMAP profile pointing at the fixture server
+     */
     private static ImapImport.Settings settings(ImapFixture server) {
         return new ImapImport.Settings("127.0.0.1", server.port(), ImapImport.Security.STARTTLS,
                 "fixture", List.of("inbox", "INBOX.Travel"));
     }
 
+    /**
+     * Executes the importer against the simulated server with test credentials.
+     *
+     * @param index search index for the active mail archive
+     * @param settings configuration values used for the operation
+     * @param session current archive or preview session
+     * @return counts and state produced by the completed operation
+     * @throws Exception if fixture setup, the exercised operation or cleanup fails
+     */
     private static ImapImport.Result run(ArchiveIndex index, ImapImport.Settings settings, Session session)
             throws Exception {
         return new ImapImport().run(index, settings, "fixture", session, ignored -> {});
     }
 
+    /**
+     * Creates the local-only cleartext session used by the IMAP protocol fixture.
+     *
+     * @return the local-only cleartext session used by the IMAP protocol fixture
+     */
     private static Session cleartextFixtureSession() {
         var properties = new Properties();
         properties.setProperty("mail.imap.timeout", "3000");
@@ -410,6 +497,14 @@ class ImapImportTest {
         return Session.getInstance(properties);
     }
 
+    /**
+     * Prepares the mail used to exercise IMAP import fixture.
+     *
+     * @param subject subject extracted from the message headers
+     * @param body content used to build the message, request or document
+     * @param repeats number of fixture repetitions
+     * @return decoded or read payload bytes
+     */
     private static byte[] mail(String subject, String body, int repeats) {
         return ("From: Anna <anna@example.test>\r\n"
                 + "To: Bob <bob@example.test>\r\n"
@@ -421,30 +516,61 @@ class ImapImportTest {
                 .getBytes(StandardCharsets.UTF_8);
     }
 
+    /** Isolated test setup for exercising IMAP import fixture. */
     private static final class ImapFixture implements AutoCloseable {
+        /** Compiled pattern for matching fetch in IMAP import fixture. */
         private static final Pattern FETCH = Pattern.compile("FETCH (\\d+)(?::(\\d+))? \\((.+)\\)");
+        /** Compiled pattern for matching body in IMAP import fixture. */
         private static final Pattern BODY =
                 Pattern.compile("BODY\\.PEEK\\[\\](?:<(\\d+)\\.(\\d+)>)?");
 
+        /** Listening socket of the local protocol fixture. */
         private final ServerSocket listener = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
+        /** Executor for background IMAP import fixture work. */
         private final java.util.concurrent.ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        /** Accepted loopback connections closed during fixture teardown. */
         private final ConcurrentLinkedQueue<Socket> sockets = new ConcurrentLinkedQueue<>();
+        /** Recorded commands received by the simulated server. */
         private final ConcurrentLinkedQueue<String> commands = new ConcurrentLinkedQueue<>();
+        /** UIDVALIDITY of the remote mailbox. */
         private volatile long validity = 100;
+        /** Collection of inbox maintained by IMAP import fixture. */
         private volatile List<byte[]> inbox;
+        /** Whether the content exceeded the configured read limit. */
         private volatile boolean truncated;
+        /** Whether uid plus applies to the current IMAP import fixture. */
         private volatile boolean uidPlus;
+        /** Whether object identifier applies to the current IMAP import fixture. */
         private volatile boolean objectId;
+        /** Collection of travel maintained by IMAP import fixture. */
         private volatile List<byte[]> travel=List.of();
+        /** UIDVALIDITY returned when the fixture mailbox is selected. */
         private volatile long selectValidity;
+        /** Whether reject expunge applies to the current IMAP import fixture. */
         private volatile boolean rejectExpunge;
+        /** Recent locations supplied to the menu. */
         private final Set<Long> recent = ConcurrentHashMap.newKeySet();
+        /** Collection of undated maintained by IMAP import fixture. */
         private final Set<Long> undated = ConcurrentHashMap.newKeySet();
+        /** Collection of flagged maintained by IMAP import fixture. */
         private final Set<Long> flagged = ConcurrentHashMap.newKeySet();
+        /** Collection of removed maintained by IMAP import fixture. */
         private final Set<Long> removed = ConcurrentHashMap.newKeySet();
 
+        /**
+         * Simulated server message with its UID and original wire bytes.
+         *
+         * @param uid IMAP UID within its mailbox and UIDVALIDITY
+         * @param bytes raw message or resource bytes
+         */
         private record RemoteMail(long uid, byte[] bytes) {}
 
+        /**
+         * Initializes the IMAP fixture for IMAP import fixture with the supplied messages.
+         *
+         * @param messages messages in the requested mailbox or result
+         * @throws IOException if the fixture cannot read or write its test data
+         */
         private ImapFixture(byte[]... messages) throws IOException {
             inbox = List.of(messages);
             threads.submit(() -> {
@@ -460,14 +586,29 @@ class ImapImportTest {
             });
         }
 
+        /**
+         * Returns get local port for IMAP import fixture.
+         *
+         * @return get local port for IMAP import fixture
+         */
         private int port() {
             return listener.getLocalPort();
         }
 
+        /**
+         * Retrieves the recorded FETCH commands that requested message bodies.
+         *
+         * @return the recorded FETCH commands that requested message bodies
+         */
         private long bodyCommands() {
             return commands.stream().filter(command -> command.contains("BODY.PEEK[]")).count();
         }
 
+        /**
+         * Drives the simulated IMAP conversation on the accepted fixture socket.
+         *
+         * @param socket accepted protocol connection
+         */
         private void serve(Socket socket) {
             try (socket; var input = new BufferedReader(new InputStreamReader(socket.getInputStream(),
                     StandardCharsets.US_ASCII))) {
@@ -584,6 +725,15 @@ class ImapImportTest {
             }
         }
 
+        /**
+         * Builds the fixture's FETCH response for the requested message and attributes.
+         *
+         * @param output destination stream or file
+         * @param command action invoked by the bound control
+         * @param messages messages in the requested mailbox or result
+         * @return whether the operation applies in the current state
+         * @throws IOException if the fixture cannot read or write its test data
+         */
         private boolean fetch(OutputStream output, String command, List<RemoteMail> messages) throws IOException {
             var request = FETCH.matcher(command);
             if (!request.matches()) {
@@ -637,6 +787,13 @@ class ImapImportTest {
             return true;
         }
 
+        /**
+         * Finds the one-based sequence position of a simulated message.
+         *
+         * @param messages messages in the requested mailbox or result
+         * @param uid IMAP UID within its mailbox and UIDVALIDITY
+         * @return 0
+         */
         private static int sequence(List<RemoteMail> messages, long uid) {
             for (int i = 0; i < messages.size(); i++) {
                 if (messages.get(i).uid() == uid) {
@@ -646,11 +803,19 @@ class ImapImportTest {
             return 0;
         }
 
+        /**
+         * Writes a protocol response line terminated by CRLF.
+         *
+         * @param output destination stream or file
+         * @param text text to parse, index or display
+         * @throws IOException if the fixture cannot read or write its test data
+         */
         private static void line(OutputStream output, String text) throws IOException {
             output.write((text + "\r\n").getBytes(StandardCharsets.US_ASCII));
             output.flush();
         }
 
+        /** {@inheritDoc} */
         @Override
         public void close() throws Exception {
             listener.close();

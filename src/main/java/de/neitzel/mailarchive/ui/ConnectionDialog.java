@@ -35,7 +35,7 @@ final class ConnectionDialog {
         /**
          * Obtains the credential associated with the selected account profile.
          *
-         * @param source input location, object or synchronization source
+         * @param source configured mail synchronization source and its profile
          * @return credential used to authenticate the connection
          * @throws Exception if the underlying operation cannot be completed
          */
@@ -70,8 +70,8 @@ final class ConnectionDialog {
     /**
      * Collects credentials and confirmation for synchronization of a configured source.
      *
-     * @param owner owner of the operation or view
-     * @param source input location, object or synchronization source
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param source configured mail synchronization source and its profile
      * @return accepted credentials and connection settings
      */
     static Optional<Login> synchronize(Window owner, ArchiveDatabase.Source source) {
@@ -98,8 +98,8 @@ final class ConnectionDialog {
     /**
      * Opens the profile editor and returns an accepted login configuration.
      *
-     * @param owner owner of the operation or view
-     * @param source input location, object or synchronization source
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param source configured mail synchronization source and its profile
      * @return accepted credentials and connection settings
      */
     static Optional<Login> settings(Window owner, ArchiveDatabase.Source source) {

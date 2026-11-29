@@ -198,7 +198,7 @@ class ArchiveIndexTest {
     /**
      * Searches the fixture index and returns its matching message rows.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param input source text, stream or form data to consume
      * @return matching messages with their total count
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
@@ -210,12 +210,12 @@ class ArchiveIndexTest {
     /**
      * Prepares the message used to exercise archive index fixture.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @param path location of the file or archive entry
      * @param subject subject extracted from the message headers
      * @param sender sender extracted from the archived message
      * @param text text to parse, index or display
-     * @return resolved filesystem location
+     * @return prepared fixture message used to check indexing behavior
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
     private static Path message(Path root, String path, String subject, String sender, String text) throws Exception {

@@ -433,8 +433,8 @@ class ImapImportTest {
     /**
      * Runs retention against the simulated IMAP server and archived test messages.
      *
-     * @param index search index for the active mail archive
-     * @param server server connection or local protocol fixture
+     * @param index local mail search index and account scope for this synchronization
+     * @param server loopback server controlling the IMAP responses
      * @return counts and state produced by the completed operation
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
@@ -450,7 +450,7 @@ class ImapImportTest {
     /**
      * Opens the test mail root with an isolated index.
      *
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      * @return the test mail root with an isolated index
      * @throws Exception if fixture setup, the exercised operation or cleanup fails
      */
@@ -462,7 +462,7 @@ class ImapImportTest {
     /**
      * Creates an IMAP profile pointing at the fixture server.
      *
-     * @param server server connection or local protocol fixture
+     * @param server loopback server controlling the IMAP responses
      * @return an IMAP profile pointing at the fixture server
      */
     private static ImapImport.Settings settings(ImapFixture server) {
@@ -473,7 +473,7 @@ class ImapImportTest {
     /**
      * Executes the importer against the simulated server with test credentials.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param settings configuration values used for the operation
      * @param session current archive or preview session
      * @return counts and state produced by the completed operation
@@ -729,9 +729,9 @@ class ImapImportTest {
          * Builds the fixture's FETCH response for the requested message and attributes.
          *
          * @param output destination stream or file
-         * @param command action invoked by the bound control
+         * @param command protocol command received by the local IMAP fixture
          * @param messages messages in the requested mailbox or result
-         * @return whether the operation applies in the current state
+         * @return response to the requested message fetch in the simulated server
          * @throws IOException if the fixture cannot read or write its test data
          */
         private boolean fetch(OutputStream output, String command, List<RemoteMail> messages) throws IOException {

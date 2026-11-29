@@ -31,7 +31,7 @@ final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
     /**
      * Initializes the archive grid source with the supplied index.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param executor worker used to schedule background work
      * @param criteria folder scope and search expression
      */
@@ -79,7 +79,7 @@ final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
      *
      * @param query search expression or prepared query
      * @param page page being requested or displayed
-     * @return the page result produced by this operation
+     * @return requested page of matching messages with the query's sorting and available total
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private PageResult<String, ArchiveIndex.Hit> fetch(GridQuery query, PageRequest.Paged page)

@@ -42,8 +42,8 @@ final class ImapDialog {
     /**
      * Shows the IMAP account editor and returns the accepted settings and password.
      *
-     * @param owner owner of the operation or view
-     * @param previous previously recorded state or navigation action
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param previous previous connection settings used to prefill the dialog
      * @param settingsOnly whether to collect settings without synchronizing
      * @return matching entry when present
      */
@@ -147,7 +147,7 @@ final class ImapDialog {
      * Adds a labeled input to the connection settings grid.
      *
      * @param grid DataGrid whose presentation or selection is accessed
-     * @param row row selected for display or persistence
+     * @param row row number in the settings grid
      * @param text text to parse, index or display
      * @param field name or control for the value being accessed
      */

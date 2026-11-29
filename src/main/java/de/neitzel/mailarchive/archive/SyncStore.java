@@ -120,9 +120,9 @@ final class SyncStore {
     /**
      * Initializes the sync store with the supplied index.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param db database connection or fixture catalog
-     * @param source input location, object or synchronization source
+     * @param source serialized source identifier or input text
      * @param protocol mail synchronization protocol to use
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -194,7 +194,7 @@ final class SyncStore {
      * Compares the archived message against its recorded fingerprint.
      *
      * @param e stored remote-object binding
-     * @param server server connection or local protocol fixture
+     * @param server byte count and digest of the payload received from the server
      * @return true if the observed contents still match the stored reference
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
@@ -226,7 +226,7 @@ final class SyncStore {
      *
      * @param raw unmodified bytes or text from the source
      * @param expected expected state or content used for verification
-     * @return the payload produced by this operation
+     * @return temporary downloaded file and its verified digest
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     Payload download(InputStream raw, long expected) throws IOException {
@@ -255,7 +255,7 @@ final class SyncStore {
      * Resolves mailbox path segments under the archive root and validates the resulting local directory.
      *
      * @param segments mailbox or archive path components
-     * @return the resulting text
+     * @return archive-relative directory key for the resolved mailbox hierarchy
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */
     String directory(List<String> segments) throws IOException {
@@ -314,7 +314,7 @@ final class SyncStore {
      * @param object object identifier or JSON object being processed
      * @param box remote mailbox binding
      * @param directory filesystem directory on which the operation acts
-     * @return whether the operation applies in the current state
+     * @return true when an existing matching archive placement was verified and reused
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     boolean reuse(String object, String box, String directory) throws SQLException {
@@ -502,7 +502,7 @@ final class SyncStore {
     /**
      * Commits the membership reconciliation for the completed scan.
      *
-     * @param complete whether the inventory covers the entire selected scope
+     * @param complete whether observations cover the complete requested scope
      * @param trackMoves whether to follow placements across mailboxes
      * @throws SQLException if the archive catalog cannot execute the database operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -529,7 +529,7 @@ final class SyncStore {
     /**
      * Removes the obsolete placement after a mailbox move has been reconciled.
      *
-     * @param old old
+     * @param old previous archive placement being reconciled
      * @throws SQLException if the archive catalog cannot execute the database operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      */

@@ -12,7 +12,7 @@ import java.util.stream.StreamSupport;
 /**
  * Validated root of an EML archive and conversion boundary between filesystem paths and portable message keys.
  *
- * @param root root directory or model that bounds this operation
+ * @param root directory that bounds the archive or fixture filesystem operation
  */
 public record ArchiveFolder(Path root) {
     /**

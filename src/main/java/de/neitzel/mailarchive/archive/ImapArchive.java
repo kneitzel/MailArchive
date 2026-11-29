@@ -47,9 +47,9 @@ final class ImapArchive {
     /**
      * Initializes the IMAP archive with the supplied archive.
      *
-     * @param archive archive session or root being accessed
+     * @param archive validated root containing the archived EML messages
      * @param database SQLite catalog or index backing the operation
-     * @param account account whose archive or server bindings are being accessed
+     * @param account remote account identifier used to scope synchronization
      * @param accountLabel display name associated with the mail account
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -85,7 +85,7 @@ final class ImapArchive {
      * Selects the catalog-backed synchronization store and source.
      *
      * @param catalog SQLite catalog used to resolve archive identities
-     * @param activeSource identifier of the currently configured synchronization source
+     * @param activeSource configured synchronization source whose ownership must remain active
      */
     void catalog(SyncStore catalog, ArchiveDatabase.Source activeSource) {
         this.catalog = catalog;
@@ -110,7 +110,7 @@ final class ImapArchive {
     /**
      * Checks whether the last catalog observation recorded this mailbox binding as present.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @return true when the last catalog observation recorded this mailbox binding as present
      */
     boolean previouslyPresent(Key key) {
@@ -133,7 +133,7 @@ final class ImapArchive {
     /**
      * Combines mailbox name, UIDVALIDITY and UID into a scoped IMAP binding identifier.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @return stable lookup key used by the archive
      */
     private static String bindingId(Key key) {
@@ -143,7 +143,7 @@ final class ImapArchive {
     /**
      * Associates the mailbox UID with its server object identity and local placement.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @param emailId stable server-assigned Email identifier
      * @param separator delimiter between remote mailbox hierarchy components
      * @throws IOException if the message exchange or local file access fails
@@ -197,7 +197,7 @@ final class ImapArchive {
     /**
      * Records the disappearance of a UID using the completeness of the mailbox inventory.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @param wholeAccount whether the inventory covers the entire remote account
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -245,7 +245,7 @@ final class ImapArchive {
     /**
      * Checks whether the specified server binding already has a reusable archive copy.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @return true when the specified server binding already has a reusable archive copy
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -257,8 +257,8 @@ final class ImapArchive {
     /**
      * Looks up the path and stamp stored for this IMAP UID.
      *
-     * @param key lookup key within the current collection or archive
-     * @return the local file produced by this operation
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
+     * @return archived path and observed file stamp for this UID, if known
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private LocalFile binding(Key key) throws SQLException {
@@ -312,7 +312,7 @@ final class ImapArchive {
     /**
      * Compares the archived message against its recorded fingerprint.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @param expected expected state or content used for verification
      * @return true if the observed contents still match the stored reference
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -351,13 +351,13 @@ final class ImapArchive {
     }
 
     /**
-     * Writes the received message to archive storage and records its verified identity.
+     * Stores the received message and distinguishes a new payload from reuse of an identical local copy.
      *
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @param separator delimiter between remote mailbox hierarchy components
-     * @param expectedSize expected size
+     * @param expectedSize expected number of payload bytes, as reported by the server
      * @param input source text, stream or form data to consume
-     * @return whether the operation applies in the current state
+     * @return true for a newly stored message, false when an existing verified file was reused
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -412,8 +412,8 @@ final class ImapArchive {
     /**
      * Records a verified local copy for the remote mailbox binding.
      *
-     * @param key lookup key within the current collection or archive
-     * @param file file accessed by the operation
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
+     * @param file existing local file and its last observed stamp
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private void bind(Key key, LocalFile file) throws SQLException {
@@ -463,7 +463,7 @@ final class ImapArchive {
      * @param path location of the file or archive entry
      * @param size byte size used for file verification
      * @param expected expected state or content used for verification
-     * @return the local file produced by this operation
+     * @return true when the local file still has the recorded length and digest
      * @throws IOException if the message exchange or local file access fails
      */
     private LocalFile verified(String path, long size, String expected) throws IOException {

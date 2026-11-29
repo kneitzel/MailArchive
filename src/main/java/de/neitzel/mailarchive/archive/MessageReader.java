@@ -137,7 +137,7 @@ public final class MessageReader {
      * Reads the searchable header and body fields from an archived message.
      *
      * @param file file accessed by the operation
-     * @return the indexed message produced by this operation
+     * @return searchable headers and text extracted from the original message
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws MessagingException if the mail message or server response cannot be processed
      */
@@ -177,7 +177,7 @@ public final class MessageReader {
      * @param file file accessed by the operation
      * @param preview prepared content for display before committing or opening
      * @param attachment MIME part selected for opening or export
-     * @param target destination of the requested operation
+     * @param target filesystem destination of the operation
      * @throws IOException if the required file cannot be accessed or its contents are invalid
      * @throws MessagingException if the mail message or server response cannot be processed
      */
@@ -219,7 +219,7 @@ public final class MessageReader {
      * Extracts the header values used by mail search and display.
      *
      * @param message message being processed or text displayed to the user
-     * @return the headers produced by this operation
+     * @return message envelope fields extracted for display or indexing
      * @throws MessagingException if the mail message or server response cannot be processed
      */
     private static Headers headers(MimeMessage message) throws MessagingException {
@@ -309,7 +309,7 @@ public final class MessageReader {
          *
          * @param part selected MIME part
          * @param path location of the file or archive entry
-         * @param attachmentOnly attachment only
+         * @param attachmentOnly whether this MIME subtree should be considered for attachments only
          * @return plain-text and HTML body alternatives
          * @throws IOException if the required file cannot be accessed or its contents are invalid
          * @throws MessagingException if the mail message or server response cannot be processed
@@ -430,7 +430,7 @@ public final class MessageReader {
      * Sanitizes HTML mail and resolves eligible inline images within the preview budget.
      *
      * @param html HTML content for the document viewer
-     * @param parts parts
+     * @param parts parsed MIME parts available for resolving inline resources
      * @return HTML content prepared for the reader
      * @throws MessagingException if the mail message or server response cannot be processed
      * @throws IOException if the required file cannot be accessed or its contents are invalid
@@ -471,7 +471,7 @@ public final class MessageReader {
     /**
      * Finds and validates an inline image referenced by its content ID.
      *
-     * @param parts parts
+     * @param parts parsed MIME parts available for resolving inline resources
      * @param id identifier used to look up the corresponding record
      * @param remaining remaining byte or item allowance
      * @return serialized values or bytes to decode
@@ -536,7 +536,7 @@ public final class MessageReader {
      * Normalizes a MIME content identifier for comparison.
      *
      * @param raw unmodified bytes or text from the source
-     * @return the resulting text
+     * @return content ID with enclosing syntax removed for matching
      */
     private static String cid(String raw) {
         return raw == null ? "" : raw.strip().replaceFirst("^<", "").replaceFirst(">$", "");

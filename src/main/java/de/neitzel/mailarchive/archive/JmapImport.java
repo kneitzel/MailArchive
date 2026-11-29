@@ -57,10 +57,10 @@ public final class JmapImport {
     /**
      * Reconciles JMAP mailbox and email inventories with the local account and its archived files.
      *
-     * @param index search index for the active mail archive
-     * @param source input location, object or synchronization source
+     * @param index local mail search index and account scope for this synchronization
+     * @param source configured mail synchronization source and its profile
      * @param secret credential used to authenticate the connection
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
      * @throws Exception if the underlying operation cannot be completed
      */
@@ -78,10 +78,10 @@ public final class JmapImport {
     /**
      * Reconciles JMAP mailbox and email inventories with the local account and its archived files.
      *
-     * @param index search index for the active mail archive
-     * @param source input location, object or synchronization source
+     * @param index local mail search index and account scope for this synchronization
+     * @param source configured mail synchronization source and its profile
      * @param client connected JMAP session used for server calls
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
      * @throws Exception if the underlying operation cannot be completed
      */
@@ -121,8 +121,8 @@ public final class JmapImport {
      * Stores or checks the selected server account before reusing synchronization state.
      *
      * @param db database connection or fixture catalog
-     * @param source input location, object or synchronization source
-     * @param account account whose archive or server bindings are being accessed
+     * @param source serialized source identifier or input text
+     * @param account remote account identifier used to scope synchronization
      * @throws SQLException if the archive catalog cannot execute the database operation
      * @throws IOException if the message exchange or local file access fails
      */
@@ -164,7 +164,7 @@ public final class JmapImport {
      * @param boxes mailbox inventory keyed by server identifier
      * @param emails email objects in the current server inventory
      * @param cutoff oldest timestamp exempt from retention
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return download counts and verified retention candidates
      * @throws Exception if the underlying operation cannot be completed
      */
@@ -234,7 +234,7 @@ public final class JmapImport {
      * Persists mailbox and email inventories together with their JMAP state tokens.
      *
      * @param db database connection or fixture catalog
-     * @param source input location, object or synchronization source
+     * @param source serialized source identifier or input text
      * @param boxes mailbox inventory keyed by server identifier
      * @param emails email objects in the current server inventory
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -263,7 +263,7 @@ public final class JmapImport {
      *
      * @param client connected JMAP session used for server calls
      * @param store connected IMAP store or local synchronization store
-     * @param source input location, object or synchronization source
+     * @param source configured mail synchronization source and its profile
      * @param emails email objects in the current server inventory
      * @param candidates entries awaiting eligibility or identity checks
      * @param cutoff oldest timestamp exempt from retention
@@ -405,7 +405,7 @@ public final class JmapImport {
      *
      * @param id identifier used to look up the corresponding record
      * @param boxes mailbox inventory keyed by server identifier
-     * @return parts
+     * @return parsed MIME parts available for resolving inline resources
      * @throws IOException if the message exchange or local file access fails
      */
     private static List<String> path(String id, Map<String, JsonObject> boxes) throws IOException {
@@ -426,8 +426,8 @@ public final class JmapImport {
      *
      * @param client connected JMAP session used for server calls
      * @param db database connection or fixture catalog
-     * @param source input location, object or synchronization source
-     * @param kind JMAP object type or entry category
+     * @param source serialized source identifier or input text
+     * @param kind type discriminator used to choose the stored or requested data
      * @return the reconciled object inventory and its state token
      * @throws Exception if the underlying operation cannot be completed
      */
@@ -498,7 +498,7 @@ public final class JmapImport {
      * Advances a retained inventory from its checkpoint to the current server state.
      *
      * @param client connected JMAP session used for server calls
-     * @param kind JMAP object type or entry category
+     * @param kind type discriminator used to choose the stored or requested data
      * @param items selected or retained items to process
      * @param state state captured for subsequent processing
      * @return the reconciled object inventory and its state token
@@ -516,7 +516,7 @@ public final class JmapImport {
      * Applies successive JMAP change pages to the retained object map.
      *
      * @param client connected JMAP session used for server calls
-     * @param kind JMAP object type or entry category
+     * @param kind type discriminator used to choose the stored or requested data
      * @param items selected or retained items to process
      * @param state state captured for subsequent processing
      * @return the reconciled object inventory and its state token
@@ -551,7 +551,7 @@ public final class JmapImport {
      * Requests selected Email or Mailbox properties for the supplied IDs.
      *
      * @param client connected JMAP session used for server calls
-     * @param kind JMAP object type or entry category
+     * @param kind type discriminator used to choose the stored or requested data
      * @param ids identifiers included in this operation
      * @return JSON response or configuration object
      * @throws Exception if the underlying operation cannot be completed
@@ -583,8 +583,8 @@ public final class JmapImport {
      * Replaces the persisted inventory and state for one synchronization source and data type.
      *
      * @param db database connection or fixture catalog
-     * @param source input location, object or synchronization source
-     * @param kind JMAP object type or entry category
+     * @param source serialized source identifier or input text
+     * @param kind type discriminator used to choose the stored or requested data
      * @param inventory observed archive or remote object collection
      * @throws SQLException if the archive catalog cannot execute the database operation
      */

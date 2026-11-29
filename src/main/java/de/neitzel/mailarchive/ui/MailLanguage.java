@@ -35,7 +35,7 @@ final class MailLanguage {
     /**
      * Persists a change of the mail interface language.
      *
-     * @param value value to apply or decode
+     * @param value language to persist for subsequent sessions
      */
     static void remember(Locale value) {
         try {

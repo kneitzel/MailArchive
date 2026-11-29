@@ -56,7 +56,7 @@ class JmapClient implements AutoCloseable {
      * Reads the JMAP session and chooses the account and endpoints used for mail access.
      *
      * @param profile server settings and synchronization scope for the account
-     * @return account whose archive or server bindings are being accessed
+     * @return identifier of the selected mail account
      * @throws IOException if the message exchange or local file access fails
      * @throws InterruptedException if the waiting thread is interrupted
      */
@@ -130,9 +130,9 @@ class JmapClient implements AutoCloseable {
     /**
      * Submits a JMAP method call and returns its matching response arguments.
      *
-     * @param method JMAP method or protocol operation name
-     * @param args JMAP method arguments
-     * @return JSON response or configuration object
+     * @param method fully qualified JMAP method name such as Email/get
+     * @param args arguments object sent with the JMAP method call
+     * @return response arguments for the named JMAP method
      * @throws IOException if the message exchange or local file access fails
      * @throws InterruptedException if the waiting thread is interrupted
      */
@@ -167,7 +167,7 @@ class JmapClient implements AutoCloseable {
      * Downloads the raw message bytes from the session's blob endpoint.
      *
      * @param blob server identifier or data for the message payload
-     * @return the input stream produced by this operation
+     * @return response stream containing the raw message bytes, to be closed by the caller
      * @throws IOException if the message exchange or local file access fails
      * @throws InterruptedException if the waiting thread is interrupted
      */
@@ -184,18 +184,18 @@ class JmapClient implements AutoCloseable {
      * Escapes a value for use in a JMAP download URL.
      *
      * @param s statement or text being processed
-     * @return the resulting text
+     * @return percent-encoded URL component
      */
     private static String encode(String s) {
         return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     /**
-     * Builds the HTTP request used for the authenticated JMAP exchange.
+     * Validates the remote URL and sends an authenticated request, rejecting unsuccessful HTTP responses.
      *
      * @param url endpoint or resource address
      * @param content prepared document data or JavaFX content to display
-     * @return the HTTP request used for the authenticated JMAP exchange
+     * @return body stream of the successful HTTP response, to be closed by the caller
      * @throws IOException if the message exchange or local file access fails
      * @throws InterruptedException if the waiting thread is interrupted
      */

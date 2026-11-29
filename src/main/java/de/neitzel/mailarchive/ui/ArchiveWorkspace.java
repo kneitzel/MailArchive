@@ -151,7 +151,7 @@ final class ArchiveWorkspace {
      * Activates an existing dockable when it is present in the workspace.
      *
      * @param id identifier used to look up the corresponding record
-     * @return whether the operation applies in the current state
+     * @return true when the dockable exists and can be activated
      */
     boolean activate(String id) {
         var key = new DockableId(id);

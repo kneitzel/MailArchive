@@ -73,7 +73,7 @@ public final class ImapImport {
          * Initializes the security for IMAP import with the supplied label.
          *
          * @param label human-readable label presented in the interface
-         * @param defaultPort default port
+         * @param defaultPort TCP port used when the connection has no explicit override
          */
         Security(String label, int defaultPort) {
             this.label = label;
@@ -83,7 +83,7 @@ public final class ImapImport {
         /**
          * Selects the standard IMAP port for the configured transport security mode.
          *
-         * @return default port
+         * @return TCP port used when the connection has no explicit override
          */
         public int defaultPort() {
             return defaultPort;
@@ -178,10 +178,10 @@ public final class ImapImport {
      * @param saved previously saved state or number of archived messages
      * @param reused count of previously verified archive copies reused
      * @param scan result or context of the local scan
-     * @param fetchError fetch error
+     * @param fetchError failure encountered while downloading messages, if any
      * @param deleted number or inventory of removed entries
-     * @param protectedMessages protected messages
-     * @param retentionError retention error
+     * @param protectedMessages number of retention candidates kept after verification
+     * @param retentionError failure encountered during retention, if any
      */
     public record Result(int saved, int reused, ArchiveIndex.ScanResult scan, Exception fetchError,
                          int deleted, int protectedMessages, Exception retentionError) {}
@@ -189,7 +189,7 @@ public final class ImapImport {
     /**
      * Mailbox and verified message bindings selected for a retention check.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder remote mailbox selected for UID-scoped synchronization
      * @param keys identifiers included in the current set
      */
     private record Expiry(IMAPFolder folder, List<ImapArchive.Key> keys) {}
@@ -197,10 +197,10 @@ public final class ImapImport {
     /**
      * Connects to the IMAP server, archives eligible messages and reports the synchronization outcome.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param settings configuration values used for the operation
      * @param password credential supplied for this connection
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -214,11 +214,11 @@ public final class ImapImport {
     /**
      * Connects to the IMAP server, archives eligible messages and reports the synchronization outcome.
      *
-     * @param index search index for the active mail archive
+     * @param index local mail search index and account scope for this synchronization
      * @param settings configuration values used for the operation
      * @param password credential supplied for this connection
      * @param session current archive or preview session
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @return counts and state produced by the completed operation
      * @throws IOException if the message exchange or local file access fails
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -327,7 +327,7 @@ public final class ImapImport {
      * @param settings configuration values used for the operation
      * @param destination target location for the file or operation
      * @param counts accumulated synchronization or scan counters
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param cutoff oldest timestamp exempt from retention
      * @return expired
      * @throws MessagingException if the mail message or server response cannot be processed
@@ -403,7 +403,7 @@ public final class ImapImport {
      *
      * @param name name used to register, select or present the item
      * @param separator delimiter between remote mailbox hierarchy components
-     * @return the resulting text
+     * @return mailbox name with the server's INBOX name normalized
      */
     private static String canonicalMailbox(String name, char separator) {
         int firstEnd = separator == '\0' ? -1 : name.indexOf(separator);
@@ -414,10 +414,10 @@ public final class ImapImport {
     /**
      * Processes message UIDs within one mailbox and its current UIDVALIDITY.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder remote mailbox selected for UID-scoped synchronization
      * @param destination target location for the file or operation
      * @param counts accumulated synchronization or scan counters
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress callback receiving synchronization or scan progress
      * @param cutoff oldest timestamp exempt from retention
      * @return expired
      * @throws MessagingException if the mail message or server response cannot be processed
@@ -533,7 +533,7 @@ public final class ImapImport {
      * @param cutoff oldest timestamp exempt from retention
      * @param destination target location for the file or operation
      * @param counts accumulated synchronization or scan counters
-     * @param progress recipient of progress updates or saved reading position
+     * @param progress progress updates retained for the current mail operation
      * @param wholeAccount whether the inventory covers the entire remote account
      * @throws MessagingException if the mail message or server response cannot be processed
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -601,7 +601,7 @@ public final class ImapImport {
      * Checks that the retained file still matches the message selected for expunge.
      *
      * @param message message being processed or text displayed to the user
-     * @param key lookup key within the current collection or archive
+     * @param key mailbox, UIDVALIDITY and UID identifying the remote message
      * @param destination target location for the file or operation
      * @return true if the observed contents still match the stored reference
      * @throws IOException if the message exchange or local file access fails
@@ -625,10 +625,10 @@ public final class ImapImport {
     /**
      * Expunges the target UID using the server's scoped IMAP operation.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder remote mailbox selected for UID-scoped synchronization
      * @param message message being processed or text displayed to the user
      * @param uid IMAP UID within its mailbox and UIDVALIDITY
-     * @param alreadyDeleted already deleted
+     * @param alreadyDeleted whether the target UID already carried the deleted flag
      * @throws MessagingException if the mail message or server response cannot be processed
      * @throws IOException if the message exchange or local file access fails
      */

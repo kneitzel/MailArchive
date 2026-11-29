@@ -24,7 +24,7 @@ public record ArchiveDatabase(Path file) {
      *
      * @param id identifier used to look up the corresponding record
      * @param name name used to register, select or present the item
-     * @param root root directory or model that bounds this operation
+     * @param root directory that bounds the archive or fixture filesystem operation
      */
     public record Account(long id, String name, Path root) {
         /** {@inheritDoc} */
@@ -169,7 +169,7 @@ public record ArchiveDatabase(Path file) {
     /**
      * Opens a SQLite connection with the catalog's transaction and busy-timeout settings.
      *
-     * @return the open SQLite connection
+     * @return SQLite connection owned and closed by the caller
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
     private Connection connect() throws SQLException {
@@ -253,7 +253,7 @@ public record ArchiveDatabase(Path file) {
     /**
      * Initializes an index scoped to the account and its local EML files.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      * @param reader component that parses or displays the document
      * @return search index for the active mail archive
      * @throws SQLException if the archive catalog cannot execute the database operation
@@ -267,7 +267,7 @@ public record ArchiveDatabase(Path file) {
     /**
      * Looks up the synchronization source currently selected for the account.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @return synchronization source and connection profile
      * @throws SQLException if the archive catalog cannot execute the database operation
      */
@@ -289,7 +289,7 @@ public record ArchiveDatabase(Path file) {
     /**
      * Stores the connection profile and selects its source for subsequent synchronization.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account numeric catalog account identifier used to scope database rows
      * @param profile server settings and synchronization scope for the account
      * @return synchronization source and connection profile
      * @throws SQLException if the archive catalog cannot execute the database operation

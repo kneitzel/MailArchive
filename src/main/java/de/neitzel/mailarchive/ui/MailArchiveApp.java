@@ -116,7 +116,7 @@ public final class MailArchiveApp extends Application {
     private final Button reset = new Button();
     /** Observable archive busy used by mail archive app. */
     private final SimpleBooleanProperty archiveBusy = new SimpleBooleanProperty();
-    /** Control used to display or edit IMAP in mail archive app. */
+    /** Example synchronization source selected for the office mail account. */
     private final Button imap = new Button(TEXTS.text("action.imap"));
     /** Docking workspace that owns the open views and their activation state. */
     private final ArchiveWorkspace workspace = new ArchiveWorkspace();
@@ -128,7 +128,7 @@ public final class MailArchiveApp extends Application {
     private final Label connectionSummary = new Label();
     /** Control used to display or edit configured in mail archive app. */
     private final ListView<ArchiveDatabase.Account> configured = new ListView<>();
-    /** Control used to display or edit update in mail archive app. */
+    /** Callback receiving a refreshed snapshot of the simulated trash. */
     private final Button update = new Button();
     /** Control used to display or edit rebuild in mail archive app. */
     private final Button rebuild = new Button();
@@ -244,8 +244,8 @@ public final class MailArchiveApp extends Application {
     /**
      * Builds the localized archive, account and view menus.
      *
-     * @param owner owner of the operation or view
-     * @return the menu bar produced by this operation
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @return localized menu bar for the current mail browser
      */
     private MenuBar menuBar(Window owner) {
         var open = new MenuItem();
@@ -283,7 +283,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Rebuilds the recent archive or catalog menu from saved locations.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param recent recent locations supplied to the menu
      */
     private void populateRecent(Window owner, Menu recent) {
@@ -478,8 +478,8 @@ public final class MailArchiveApp extends Application {
     /**
      * Shows the chooser for opening or creating a mail catalog.
      *
-     * @param owner owner of the operation or view
-     * @param fresh latest observation used for verification
+     * @param owner JavaFX parent window for the dialog or failure alert
+     * @param fresh true to create a catalog, false to open an existing database
      */
     private void chooseDatabase(Window owner, boolean fresh) {
         if (archiveJob != null) return;
@@ -493,9 +493,9 @@ public final class MailArchiveApp extends Application {
     /**
      * Activates the selected catalog and refreshes the available accounts.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param file file accessed by the operation
-     * @param fresh latest observation used for verification
+     * @param fresh true to create a catalog, false to open an existing database
      */
     private void useDatabase(Window owner, Path file, boolean fresh) {
         try {
@@ -536,7 +536,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Opens the account editor for the selected local mail root.
      *
-     * @param move move
+     * @param move true to relocate the existing account, false to register a new account
      */
     private void editAccount(boolean move) {
         if (catalog == null || archiveJob != null) return;
@@ -570,7 +570,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Loads the active mail account into the browser and its controls.
      *
-     * @param account account whose archive or server bindings are being accessed
+     * @param account registered local mail account and its archive root
      */
     private void selectAccount(ArchiveDatabase.Account account) {
         selectAccount(account, List.of(account));
@@ -579,8 +579,8 @@ public final class MailArchiveApp extends Application {
     /**
      * Loads the active mail account into the browser and its controls.
      *
-     * @param account account whose archive or server bindings are being accessed
-     * @param toScan to scan
+     * @param account registered local mail account and its archive root
+     * @param toScan accounts whose local mail folders should be scanned after selecting the active account
      */
     private void selectAccount(
             ArchiveDatabase.Account account, List<ArchiveDatabase.Account> toScan) {
@@ -691,15 +691,15 @@ public final class MailArchiveApp extends Application {
     /**
      * Completed archive load ready to publish the index and folder choices to the UI.
      *
-     * @param index search index for the active mail archive
-     * @param folders folder names or records in the current scope
+     * @param index local mail search index and account scope for this synchronization
+     * @param folders previously indexed folder inventory when available
      */
     private record Opened(ArchiveIndex index, java.util.Optional<List<String>> folders) {}
 
     /**
      * Loads the selected archive index and its folders on a worker thread.
      *
-     * @param folder folder within the current archive or mailbox scope
+     * @param folder local directory selected for this archive operation
      */
     private void load(Path folder) {
         var task =
@@ -726,9 +726,9 @@ public final class MailArchiveApp extends Application {
     /**
      * Runs the local mail scan in a task and publishes the completed inventory.
      *
-     * @param target destination of the requested operation
+     * @param target index supplying metadata for the search result
      * @param full whether to rebuild the complete inventory
-     * @param firstScan first scan
+     * @param firstScan whether this scan initializes the archive's first inventory
      */
     private void scan(ArchiveIndex target, boolean full, boolean firstScan) {
         var task =
@@ -842,7 +842,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Starts synchronization against the source selected for the current account.
      *
-     * @param source input location, object or synchronization source
+     * @param source configured mail synchronization source and its profile
      * @param login accepted credentials and connection settings
      */
     private void synchronizeAccount(ArchiveDatabase.Source source, ConnectionDialog.Login login) {
@@ -1022,7 +1022,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Releases the previous preview and grid before displaying the selected archive.
      *
-     * @param target destination of the requested operation
+     * @param target index supplying metadata for the search result
      * @param paths paths involved in the operation
      */
     private void showArchive(ArchiveIndex target, List<String> paths) {
@@ -1164,7 +1164,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Selected message path and its prepared preview.
      *
-     * @param archive archive session or root being accessed
+     * @param archive validated root containing the archived EML messages
      * @param path location of the file or archive entry
      * @param preview prepared content for display before committing or opening
      */
@@ -1245,8 +1245,8 @@ public final class MailArchiveApp extends Application {
         /**
          * Starts loading the selected result after clearing the previous message preview.
          *
-         * @param target destination of the requested operation
-         * @param archive archive session or root being accessed
+         * @param target index supplying metadata for the search result
+         * @param archive validated root containing the archived EML messages
          * @param hit matching row returned by the search index
          */
         private void load(ArchiveIndex target, ArchiveFolder archive, ArchiveIndex.Hit hit) {
@@ -1298,8 +1298,8 @@ public final class MailArchiveApp extends Application {
     /**
      * Loads the preview of the selected archived message.
      *
-     * @param target destination of the requested operation
-     * @param archive archive session or root being accessed
+     * @param target index supplying metadata for the search result
+     * @param archive validated root containing the archived EML messages
      * @param hit matching row returned by the search index
      */
     private void openMessage(ArchiveIndex target, ArchiveFolder archive, ArchiveIndex.Hit hit) {
@@ -1317,7 +1317,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Writes the chosen MIME attachment to the selected output location.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param selected value or rows currently selected
      * @param attachment MIME part selected for opening or export
      */
@@ -1409,7 +1409,7 @@ public final class MailArchiveApp extends Application {
     /**
      * Displays the error raised by the current operation.
      *
-     * @param owner owner of the operation or view
+     * @param owner JavaFX parent window for the dialog or failure alert
      * @param title title displayed for the document or view
      * @param failure error to report or callback receiving a failure
      */
@@ -1449,8 +1449,8 @@ public final class MailArchiveApp extends Application {
     /**
      * Constructs the display cells for one mail search hit.
      *
-     * @param target destination of the requested operation
-     * @param archive archive session or root being accessed
+     * @param target index supplying metadata for the search result
+     * @param archive validated root containing the archived EML messages
      * @param hit matching row returned by the search index
      * @return the display cells for one mail search hit
      */

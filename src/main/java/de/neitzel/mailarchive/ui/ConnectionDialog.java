@@ -15,6 +15,10 @@ import java.util.*;
 
 /** Collects connection details and returns the selected credentials when the dialog is accepted. */
 final class ConnectionDialog {
+
+    /** Creates an instance of {@code ConnectionDialog}. */
+    ConnectionDialog() {}
+
     /** Localized strings used by the connection dialog. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(ConnectionDialog.class);
 

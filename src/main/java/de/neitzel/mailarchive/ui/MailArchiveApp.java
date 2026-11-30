@@ -75,6 +75,10 @@ import java.util.concurrent.Executors;
 /** Owns the mail browser window, selection and asynchronous indexing and import operations. */
 @Slf4j
 public final class MailArchiveApp extends Application {
+
+    /** Creates an instance of {@code MailArchiveApp}. */
+    public MailArchiveApp() {}
+
     /** Localized strings used by the mail archive app. */
     private static final Messages TEXTS = MailLanguage.LANGUAGES.forClass(MailArchiveApp.class);
 

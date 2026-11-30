@@ -35,6 +35,10 @@ import java.util.Properties;
 
 /** Extracts MIME headers, searchable text, previews and downloadable attachment parts from archived EML. */
 public final class MessageReader {
+
+    /** Creates an instance of {@code MessageReader}. */
+    public MessageReader() {}
+
     /** Upper bound on text bytes accepted by message reader. */
     private static final int MAX_TEXT_BYTES = 2 * 1024 * 1024;
     /** Upper bound on image bytes accepted by message reader. */
@@ -297,6 +301,10 @@ public final class MessageReader {
 
     /** Traverses a MIME tree under explicit depth, part count and content-size limits. */
     private static final class Parts {
+
+        /** Creates an instance of {@code Parts}. */
+        private Parts() {}
+
         /** Downloadable MIME parts in display order. */
         private final List<StoredPart> attachments = new ArrayList<>();
         /** Number of MIME parts already examined during this traversal. */

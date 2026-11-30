@@ -11,6 +11,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises message reader behavior using isolated fixtures. */
 class MessageReaderTest {
+
+    /** Creates the MessageReaderTest fixture. */
+    MessageReaderTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;

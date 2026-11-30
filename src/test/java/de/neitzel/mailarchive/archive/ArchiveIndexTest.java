@@ -14,6 +14,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises archive index behavior using isolated fixtures. */
 class ArchiveIndexTest {
+
+    /** Creates the ArchiveIndexTest fixture. */
+    ArchiveIndexTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;

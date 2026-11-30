@@ -9,6 +9,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises recent databases behavior using isolated fixtures. */
 class RecentDatabasesTest {
+
+    /** Creates the RecentDatabasesTest fixture. */
+    RecentDatabasesTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
 

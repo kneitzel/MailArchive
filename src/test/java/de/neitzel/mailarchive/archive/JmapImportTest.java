@@ -14,6 +14,10 @@ import java.util.*;
 
 /** Exercises JMAP import behavior using isolated fixtures. */
 class JmapImportTest {
+
+    /** Creates the JmapImportTest fixture. */
+    JmapImportTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir Path temp;
     /** Raw mail used by JMAP import fixture. */

@@ -679,6 +679,10 @@ public final class ImapImport {
 
     /** Counters accumulated while fetching, verifying and expiring IMAP messages. */
     private static final class Counts {
+
+        /** Creates an instance of {@code Counts}. */
+        private Counts() {}
+
         /** Count of messages persisted during synchronization. */
         private int saved;
         /** Count of messages satisfied by an already verified archive copy. */

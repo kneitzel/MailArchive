@@ -33,6 +33,10 @@ import java.util.regex.Pattern;
 
 /** Exercises IMAP import behavior using isolated fixtures. */
 class ImapImportTest {
+
+    /** Creates the ImapImportTest fixture. */
+    ImapImportTest() {}
+
     /** Temporary directory allocated by JUnit for this test invocation. */
     @TempDir
     Path temporary;

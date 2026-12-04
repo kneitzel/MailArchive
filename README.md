@@ -4,7 +4,7 @@ MailArchive ist eine lokale JavaFX-Anwendung mit NeitzelLib. Sie öffnet vorhand
 
 ## Desktop-App bauen
 
-Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus der Gitea-Registry. Unter Windows steht `mvnw.cmd` zur Verfügung.
+Mit einem vollständigen JDK 25 auf dem Zielbetriebssystem bauen. Maven bezieht NeitzelLib 1.0.8 aus dem auf GitHub gehosteten Maven-Repository. Unter Windows steht `mvnw.cmd` zur Verfügung.
 
 ```sh
 ./mvnw clean package
@@ -73,3 +73,7 @@ Der Paketbuild verwendet JDK 25 mit aktuellem Wartungsstand und JavaFX 27.0.1.1.
 ```sh
 ./mvnw verify
 ```
+
+## Lizenz
+
+Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).

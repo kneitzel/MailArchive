@@ -146,7 +146,7 @@ public final class MessageReader {
      * @throws MessagingException if the mail message or server response cannot be processed
      */
     public IndexedMessage index(Path file) throws IOException, MessagingException {
-        try (var input = new SharedFileInputStream(file.toString())) {
+        try (var input = new MessageInput(file)) {
             var message = new MimeMessage(SESSION, input);
             Body body = new Parts().read(message, List.of(), false);
             String text = body.plain().isBlank() ? Jsoup.parse(body.html()).text() : body.plain();
@@ -164,7 +164,7 @@ public final class MessageReader {
      */
     public Preview preview(Path file) throws IOException, MessagingException {
         var stamp = ArchiveFolder.Stamp.read(file);
-        try (var input = new SharedFileInputStream(file.toString())) {
+        try (var input = new MessageInput(file)) {
             var message = new MimeMessage(SESSION, input);
             var parts = new Parts();
             Body body = parts.read(message, List.of(), false);
@@ -198,7 +198,7 @@ public final class MessageReader {
         }
         Path temporary = Files.createTempFile(target.toAbsolutePath().getParent(), ".mailarchive-", ".tmp");
         try {
-            try (var source = new SharedFileInputStream(file.toString())) {
+            try (var source = new MessageInput(file)) {
                 Part part = new MimeMessage(SESSION, source);
                 for (int index : attachment.partPath()) {
                     if (!(part.getContent() instanceof Multipart multipart) || index >= multipart.getCount()) {
@@ -548,5 +548,27 @@ public final class MessageReader {
      */
     private static String cid(String raw) {
         return raw == null ? "" : raw.strip().replaceFirst("^<", "").replaceFirst(">$", "");
+    }
+
+    /** Owns the backing file for one MIME read, including the slices created by the parser. */
+    private static final class MessageInput extends SharedFileInputStream {
+
+        /**
+         * Opens the source file for this MIME read.
+         *
+         * @param source archived message to read
+         * @throws IOException if the file cannot be opened
+         */
+        private MessageInput(Path source) throws IOException {
+            super(source.toString());
+        }
+
+        /** Closes the backing file even if Jakarta Mail still holds parsed MIME slices. */
+        @Override
+        public void close() throws IOException {
+            try (var backingFile = in) {
+                super.close();
+            }
+        }
     }
 }

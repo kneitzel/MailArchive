@@ -1,5 +1,8 @@
 package de.neitzel.mailarchive.ui;
 
+import lombok.AccessLevel;
+import lombok.RequiredArgsConstructor;
+
 import de.neitzel.grid.GridQuery;
 import de.neitzel.grid.GridRow;
 import de.neitzel.grid.GridSource;
@@ -16,6 +19,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 
 /** Translates paged DataGrid requests into queries against the archive search index. */
+@RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
     /** Capabilities used by archive grid source. */
     private static final SourceCapabilities CAPABILITIES = new SourceCapabilities(true, false, 250);
@@ -27,19 +31,6 @@ final class ArchiveGridSource implements GridSource<String, ArchiveIndex.Hit> {
 
     /** Folder scope and search expression. */
     private final ArchiveIndex.Criteria criteria;
-
-    /**
-     * Initializes the archive grid source with the supplied index.
-     *
-     * @param index local mail search index and account scope for this synchronization
-     * @param executor worker used to schedule background work
-     * @param criteria folder scope and search expression
-     */
-    ArchiveGridSource(ArchiveIndex index, ExecutorService executor, ArchiveIndex.Criteria criteria) {
-        this.index = index;
-        this.executor = executor;
-        this.criteria = criteria;
-    }
 
     /** {@inheritDoc} */
     @Override

@@ -42,12 +42,34 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        id: java
         with:
           distribution: temurin
           java-version: '25'
           java-package: jdk+jmods
           overwrite-settings: false
           cache: maven
+
+      - name: Prepare Maven cache fallback
+        id: maven-cache
+        if: steps.java.outputs.cache-hit == 'false' && steps.java.outputs.cache-primary-key != ''
+        shell: pwsh
+        env:
+          MAVEN_CACHE_KEY: ${{ steps.java.outputs.cache-primary-key }}
+        run: |
+          # Match setup-java's absolute path and keep only the platform-specific prefix.
+          $repository = [IO.Path]::Combine($HOME, '.m2', 'repository')
+          $prefix = $env:MAVEN_CACHE_KEY -replace '[0-9a-f]{64}$', ''
+          "path=$repository" >> $env:GITHUB_OUTPUT
+          "prefix=$prefix" >> $env:GITHUB_OUTPUT
+
+      - name: Restore previous Maven dependencies for this platform
+        if: steps.maven-cache.outputs.prefix != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.maven-cache.outputs.path }}
+          key: ${{ steps.java.outputs.cache-primary-key }}
+          restore-keys: ${{ steps.maven-cache.outputs.prefix }}
 
       - name: Validate release tag and Maven version
         if: github.event_name == 'push' && github.ref_type == 'tag'

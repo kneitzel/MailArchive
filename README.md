@@ -1,3 +1,5 @@
+**MailArchive ist im Projekt [Archiver](https://github.com/kneitzel/Archiver) aufgegangen.**
+
 # MailArchive
 
 MailArchive ist eine lokale JavaFX-Anwendung mit NeitzelLib. Sie öffnet vorhandene EML-Ordner und Go-Account-Verzeichnisse, durchsucht den Archivbestand und zeigt Nachrichten und ihre Anhänge an. Weitere Nachrichten lassen sich per IMAP oder JMAP übernehmen.
